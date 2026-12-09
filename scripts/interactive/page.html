@@ -301,6 +301,14 @@ try { const s = localStorage.getItem("mm-lang"); if (s === "lt" || s === "en") l
 const t = (k) => I[lang][k] ?? k;
 const fmt = (x, d = 2) => x == null || !isFinite(x) ? "–" : x.toLocaleString(lang === "lt" ? "lt-LT" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtT = (s) => s >= 100 ? fmt(s, 1) + " s" : s >= 10 ? fmt(s, 2) + " s" : fmt(s, 3) + " s";
+// short count with K / M / B suffix: 8e9 -> "8 B", 1e14 -> "100 000 B"
+const siFmt = (x) => {
+  for (const [v, sfx] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (x >= v) {
+    const q = x / v, loc = lang === "lt" ? "lt-LT" : "en-US";
+    return (q >= 1000 ? Math.round(q).toLocaleString(loc) : (+q.toPrecision(3)).toLocaleString(loc)) + "\u00a0" + sfx;
+  }
+  return fmt(x, 0);
+};
 const $ = (id) => document.getElementById(id);
 const B = DATA.bench;
 const get = (v, n, w) => (B[v] && B[v][n] && B[v][n][w]) || null;
@@ -512,7 +520,7 @@ function labDraw() {
       if (pts.length) series.push({ name: v, color: COLORS[v], points: pts.sort((a, b) => a[0] - b[0]) });
     }
     chart(host, { series, xlog: lab.x === "ops" ? false : true, ylog: lab.y === "log",
-      xFmt: lab.x === "ops" ? (x) => (x / 1e12).toLocaleString(lang === "lt" ? "lt-LT" : "en-US", { maximumFractionDigits: 1 }) + "·10¹²" : (x) => String(Math.round(x)),
+      xFmt: lab.x === "ops" ? siFmt : (x) => String(Math.round(x)),
       xTicks: lab.x === "ops" ? null : [2000, 3000, 4000, 6000, 8000, 12000, 16000], yFmt: (y) => fmt(y, y < 1 ? 2 : 0),
       xLabel: lab.x === "ops" ? "n·k·p" : "n = k = p", yLabel: lab.metric === "mul" ? t("mul") + ", s" : t("total") + ", s",
       tip: (se, q) => `${se.name}<br>n = ${q[2].n}, ${q[2].w === 19 ? "GPU" : t("workers").toLowerCase() + ": " + q[2].w}<br>${fmtT(q[1])}<br>${lang === "lt" ? "paleidimų" : "runs"}: ${q[2].c}` });

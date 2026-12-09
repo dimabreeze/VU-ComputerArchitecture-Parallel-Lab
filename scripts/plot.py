@@ -83,15 +83,14 @@ def dec(x, fmt="g"):
     return format(x, fmt).replace(".", ",")
 
 
-SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
-
-
-def sci(x):
-    """8e9 -> '8·10⁹', 1.25e11 -> '1,25·10¹¹'"""
-    e = math.floor(math.log10(x))
-    m = x / 10 ** e
-    mant = "" if abs(m - 1) < 1e-9 else dec(round(m, 2)) + "·"
-    return f"{mant}10{str(e).translate(SUPERSCRIPT)}"
+def si(x):
+    """short count with K / M / B suffix: 8e9 -> '8 B', 1.225e7 -> '12,3 M', 1e14 -> '100 000 B'"""
+    for v, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if x >= v:
+            q = x / v
+            num = f"{round(q):,}".replace(",", "\u00a0") if q >= 1000 else dec(float(f"{q:.3g}"), "g")
+            return f"{num}\u00a0{suffix}"
+    return dec(x, "g")
 
 
 def spread_ticks(values, min_gap):
@@ -367,7 +366,7 @@ def main():
         ops = [s ** 3 for s in sizes]
         ticks = spread_ticks(ops, 0.09 * max(ops))
         ax.set_xticks(ticks)
-        ax.set_xticklabels([f"{sci(o)}\n({round(o ** (1 / 3))}³)" for o in ticks], fontsize=8)
+        ax.set_xticklabels([f"{si(o)}\n({round(o ** (1 / 3))}³)" for o in ticks], fontsize=8)
         ax.set(title=title(f"Vykdymo laikas pagal operacijų skaičių, {workers_note}"),
                xlabel="daugybos ir sudėties operacijų skaičius n·k·p", ylabel="laikas, s")
         ax.grid(True, alpha=0.3)
@@ -534,7 +533,7 @@ def main():
                     label=f"tiesė per 0:\n{dec(c * 1e9, '.2f')} ns / elementui")
             ticks = spread_ticks(list(xs), 0.1 * max(xs))
             ax.set_xticks(ticks)
-            ax.set_xticklabels([f"{sci(x)}\n({round(x ** 0.5)}²)" for x in ticks], fontsize=8)
+            ax.set_xticklabels([f"{si(x)}\n({round(x ** 0.5)}²)" for x in ticks], fontsize=8)
             ax.set(title=title("Matricos B pildymo laikas pagal elementų skaičių (mediana)"),
                    xlabel="matricos B elementų skaičius k·p", ylabel="fill2, ms")
             ax.grid(True, alpha=0.3)

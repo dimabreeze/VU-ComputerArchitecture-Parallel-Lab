@@ -1,0 +1,1622 @@
+<!doctype html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLB ir L1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#0e131d; --panel:#151c28; --panel2:#1d2635; --line:#2b3546; --ink:#e6eaf2; --mute:#8e9bb0;
+  --hit:#51cf66; --l2:#3bc9db; --miss:#ff6b6b; --walk:#ffa94d; --ram:#ffd43b;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05070b;color:var(--ink);font:15px/1.4 var(--f-body);overflow:hidden}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{width:1600px;height:900px;flex:none;background:var(--bg);position:relative;transform-origin:center center;overflow:hidden}
+.slide{position:absolute;inset:0;padding:18px 26px;display:none}
+.slide.active{display:block}
+.mono{font-family:var(--f-mono)}
+h1{font:700 30px/1.1 var(--f-display);margin:0;letter-spacing:-.01em}
+h1 .eyebrow{display:block;font:600 12px/1 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--walk);margin-bottom:6px}
+.topbar{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;height:56px}
+.navinfo{font:12px var(--f-mono);color:var(--mute);text-align:right}
+.navinfo kbd{font:11px var(--f-mono);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--ink)}
+
+/* controls */
+.controls{display:flex;align-items:center;gap:12px;height:46px;margin:8px 0 10px;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;font-size:13px}
+.controls label{color:var(--mute);display:flex;align-items:center;gap:8px}
+.controls input[type=range]{width:120px;accent-color:var(--walk)}
+.controls .val{font:600 14px var(--f-mono);color:var(--ink);min-width:26px}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--mute);font:600 12px var(--f-mono);padding:6px 10px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:600 12px var(--f-body);padding:6px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}
+.btn.primary{background:var(--walk);color:#1a1200;border-color:var(--walk);min-width:78px}
+.btn kbd{font:10px var(--f-mono);opacity:.6;margin-left:4px}
+.num{width:52px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:600 14px var(--f-mono);padding:3px 4px}
+.chip{font:600 12.5px var(--f-mono);padding:6px 10px;border-radius:7px;white-space:nowrap}
+.chip.ok{background:rgba(81,207,102,.14);color:var(--hit)}
+.chip.bad{background:rgba(255,107,107,.15);color:var(--miss)}
+
+/* layout */
+.sim{display:grid;grid-template-columns:440px 1fr;gap:14px;height:742px}
+.col{display:flex;flex-direction:column;gap:8px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.ptitle{font:600 11px var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+.ptitle span:last-child{text-transform:none;letter-spacing:0}
+
+/* code */
+pre.code{margin:0;font:13.5px/1.4 var(--f-mono);color:#c3cbd9}
+pre.code .ln{display:block;padding:0 6px;border-radius:4px;border-left:3px solid transparent}
+pre.code .ln.on{background:rgba(255,169,77,.14);border-left-color:var(--walk);color:var(--ink)}
+.vars{display:flex;gap:16px;margin-top:6px;font:600 14px var(--f-mono)}
+.vars b{color:var(--walk);font-weight:600}
+.kA{color:hsl(212 80% 70%)}.kB{color:hsl(32 90% 65%)}.kC{color:hsl(275 70% 75%)}
+
+/* address */
+.elem{font:600 17px var(--f-mono)}
+.elem small{font:12.5px var(--f-mono);color:var(--mute);margin-left:8px}
+.bits{display:flex;gap:6px;margin-top:6px;font:600 17px var(--f-mono)}
+.bits .f{display:flex;flex-direction:column;align-items:center;gap:1px}
+.bits .f i{font:10px var(--f-body);color:var(--mute);font-style:normal}
+.bits .vpn{color:var(--hit)}.bits .lin{color:var(--ram)}.bits .wrd{color:#74c0fc}.bits .byt{color:var(--mute)}
+.addrhex{font:12.5px var(--f-mono);color:var(--mute);margin-top:4px}
+
+/* banner */
+.banner{font:600 14px/1.45 var(--f-body);height:128px;flex:none;overflow:hidden}
+.banner .ev{margin-bottom:6px;height:2.9em}   /* fixed slot: always 2 lines high */
+.banner .ev{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:start}
+.banner .ev .tags{display:flex;gap:4px;padding-top:1px}
+.banner .ev .tag{font:700 11px var(--f-mono);padding:1px 6px;border-radius:4px;flex:none}
+.tag.hit{background:rgba(81,207,102,.16);color:var(--hit)}
+.tag.miss{background:rgba(255,107,107,.18);color:var(--miss)}
+.banner .ev > span:last-child{color:#c3cbd9;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* stats */
+table.stats{width:100%;border-collapse:collapse;font:13.5px var(--f-mono)}
+table.stats th{font:500 11px var(--f-body);color:var(--mute);text-align:right;padding:2px 4px}
+table.stats th:first-child,table.stats td:first-child{text-align:left}
+table.stats td{text-align:right;padding:2px 4px;border-top:1px solid var(--line)}
+td.h{color:var(--hit)} td.m{color:var(--miss)}
+.sline{display:flex;justify-content:space-between;font:12.5px var(--f-mono);color:var(--mute);margin-top:6px}
+.sline b{color:var(--ink);font-weight:600}
+.rates{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.rates div{background:var(--panel2);border-radius:6px;padding:4px 8px}
+.rates i{display:block;font:500 10.5px var(--f-body);color:var(--mute);font-style:normal}
+.rates b{font:600 18px var(--f-mono)}
+table.stats.bd{margin-top:6px}
+table.stats.bd td{padding:2px 4px;white-space:nowrap}
+table.stats.bd tr.tot td{font-weight:600;color:var(--ink)}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:0}
+.stack{display:flex;height:9px;border-radius:3px;overflow:hidden;background:var(--panel2);margin-top:6px}
+.stack div{height:100%;width:0;transition:width .15s}
+.prog{height:4px;background:var(--panel2);border-radius:2px;margin-top:7px;overflow:hidden}
+.prog div{height:100%;background:var(--walk);width:0}
+
+/* matrices */
+.mats{display:flex;gap:18px;align-items:center;justify-content:space-between;height:286px;flex:none}
+.mat canvas{display:block}
+.bottom{position:relative}
+.sim.fold-bottom .bottom{height:24px}
+.sim.fold-bottom .bottom > .panel{display:none}
+.foldbar{display:none}
+.sim.fold-bottom .foldbar{display:grid;grid-template-columns:250px 1fr 230px;gap:10px;position:absolute;inset:0;cursor:pointer}
+.foldbar span{display:flex;align-items:center;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font:600 11px var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+.foldbar:hover span{color:var(--ink)}
+.fold{position:absolute;top:6px;right:8px;z-index:4;width:26px;height:22px;padding:0;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:600 13px/1 var(--f-mono);border-radius:6px;cursor:pointer}
+.sim.fold-bottom .fold{top:1px}
+.fold.inl{position:static;display:inline-block;vertical-align:middle;width:22px;height:17px;font-size:11px;margin:-4px 0 -4px 8px}
+/* left column folded to a vertical bar */
+.sim.fold-left{grid-template-columns:28px 1fr}
+.lfoldbar{display:none}
+.sim.fold-left .col.left > .panel{display:none}
+.sim.fold-left .lfoldbar{display:flex;flex-direction:column;align-items:center;gap:10px;height:100%;padding:6px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.lfoldbar .fold{position:static}
+.lfoldbar span{writing-mode:vertical-rl;transform:rotate(180deg);font:600 11px var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+.lfoldbar:hover span{color:var(--ink)}
+#stripPanel{flex:1;min-height:0}
+/* virtual memory panel folded to a thin bar */
+.sim.fold-strip #stripPanel{flex:none;height:24px;padding:3px 12px;cursor:pointer}
+.sim.fold-strip #strip, .sim.fold-strip #stripPanel .legend > span{display:none}
+.sim.fold-strip #stripPanel .ptitle{margin:0}
+.sim.fold-strip #stripPanel:hover .ptitle > span:first-child{color:var(--ink)}
+.fold:hover{border-color:var(--walk);color:var(--walk)}
+.mat{display:flex;flex-direction:column;gap:5px}
+.mat .mt{font:600 13px var(--f-mono);display:flex;justify-content:space-between}
+.mat .mt span:last-child{color:var(--mute);font-weight:400;font-size:11.5px}
+.grid{display:grid;gap:1px}
+.cell{width:var(--cs);height:var(--cs);border-radius:2px;position:relative}
+.cell.pstart::before{content:"";position:absolute;left:-1px;top:-2px;bottom:-2px;width:2px;background:#fff;border-radius:1px;opacity:.85}
+.cell.cur{outline:2.5px solid #fff;outline-offset:1px;z-index:3}
+.cell.notlb{filter:brightness(.38) saturate(.55)}   /* page has no translation in TLB */
+.grid.dense .cell{border-radius:0}
+.grid.dense .cell.pstart::before{display:none}
+.grid.dense .cell.cur{outline-width:2px;outline-offset:0}
+.page.cpt{width:var(--ps);height:var(--ps);padding:1px;border-width:1.5px;border-radius:2px;gap:0}
+.page.cpt .lrow{flex:1;outline:none;border-radius:0}
+.page.cpt .lrow.cached{filter:brightness(2.4)}
+.page.cpt .lrow.l2{filter:brightness(1.55)}
+.glabel{font:600 11px var(--f-mono);align-self:center;padding:0 3px}
+
+/* memory strip */
+.strip{display:flex;flex-wrap:wrap;gap:5px 5px;align-content:flex-start}
+.pw{display:flex;flex-direction:column;align-items:center;gap:1px}
+.pw small{font:9.5px var(--f-mono);color:var(--mute);line-height:1}
+.page{display:flex;flex-direction:column;gap:1px;padding:2px;border:2px solid transparent;border-radius:4px;background:#0a0e15}
+.page.intlb{border-color:var(--hit);box-shadow:0 0 7px rgba(81,207,102,.45)}
+.lrow{display:flex;gap:1px;border-radius:2px;outline:1.5px solid transparent;outline-offset:0}
+.lrow.cached{outline-color:rgba(255,255,255,.85)}
+.lrow.l2{outline-color:rgba(59,201,219,.6)}
+.int{width:var(--ic);height:var(--ic);border-radius:1px}
+.legend{display:flex;gap:14px;align-items:center;font:11.5px var(--f-body);color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+
+/* bottom */
+.bottom{display:grid;grid-template-columns:250px 1fr 230px;gap:10px;height:236px}
+.l2grid{display:grid;grid-template-columns:repeat(32,7px);gap:1px}
+.l2slot{height:7px;border-radius:1px;background:var(--panel2)}
+.l2info{font:11.5px var(--f-mono);color:var(--mute);margin-top:8px;line-height:1.5}
+.l2info b{color:var(--ink);font-weight:600}
+.tslot{display:grid;grid-template-columns:18px 54px 34px 1fr;gap:6px;align-items:center;height:21px;margin-bottom:3px;padding:0 7px;border-radius:4px;background:var(--panel2);font:12.5px var(--f-mono)}
+.tslot .n{color:var(--mute);font-size:10.5px}
+.age{height:6px;background:#0a0e15;border-radius:3px;overflow:hidden}
+.age div{height:100%;background:var(--hit);opacity:.7}
+.cgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.cslot{height:21px;border-radius:3px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font:10px var(--f-mono);overflow:hidden;white-space:nowrap;border-left:4px solid transparent;color:#c3cbd9}
+.slow{display:flex;flex-direction:column;gap:8px}
+.box{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel2)}
+.box b{display:block;font:600 13px var(--f-body)}
+.box span{font:12px var(--f-mono);color:var(--mute)}
+.box.pt b{color:var(--walk)} .box.ram b{color:var(--ram)}
+.dot{position:absolute;width:13px;height:13px;border-radius:50%;z-index:50;pointer-events:none;margin:-6px 0 0 -6px}
+
+/* slide 2 */
+.s2{display:grid;grid-template-columns:1040px 1fr;gap:22px;margin-top:16px;height:790px}
+.s2 .panel{padding:14px 18px}
+.s2 p{margin:0 0 12px;color:#c3cbd9;font-size:16px;line-height:1.5}
+.s2 .formula{font:600 19px/1.5 var(--f-mono);background:var(--panel2);border-radius:8px;padding:12px 14px;margin:6px 0 14px;color:var(--ink)}
+.s2 .formula em{color:var(--walk);font-style:normal}
+.s2 .note{font-size:13px;color:var(--mute)}
+svg text{font-family:var(--f-mono)}
+.toggles{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-bottom:4px}
+.toggles label{display:flex;gap:6px;align-items:center;cursor:pointer}
+
+/* ================= deck: shared ================= */
+.navinfo.abs{position:absolute;right:26px;top:26px;z-index:5}
+.body2{display:grid;grid-template-columns:1000px minmax(0,1fr);gap:20px;margin-top:18px;height:788px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px;min-height:0;position:relative}
+.lead{font:400 18px/1.5 var(--f-body);color:#c3cbd9;margin:0 0 14px}
+.lead b{color:var(--ink);font-weight:600}
+.kick{font:600 11.5px var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+.bignum{font:700 58px/1.05 var(--f-display);letter-spacing:-.02em}
+.bignum small{font:600 19px var(--f-mono);color:var(--mute);margin-left:10px;letter-spacing:0}
+.row-btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+.hr{height:1px;background:var(--line);margin:18px 0}
+.tbl{width:100%;border-collapse:collapse;font:14px var(--f-mono)}
+.tbl th{font:500 12px var(--f-body);color:var(--mute);text-align:right;padding:4px 6px}
+.tbl td{text-align:right;padding:6px;border-top:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left;font-family:var(--f-body)}
+.tbl tr.best td{color:var(--hit);font-weight:600}
+.good{color:var(--hit)} .bad{color:var(--miss)} .warm{color:var(--walk)} .cool{color:var(--l2)}
+.note2{font:13px/1.45 var(--f-body);color:var(--mute);margin:10px 0 0}
+pre.snip{margin:0;font:13.5px/1.55 var(--f-mono);color:#c3cbd9;background:var(--panel2);border-radius:8px;padding:10px 12px;white-space:pre}
+pre.snip .hl{background:rgba(255,107,107,.18);color:var(--miss);display:inline-block;width:100%}
+pre.snip .cm{color:var(--mute)}
+
+/* ================= title ================= */
+#sT{padding:0}
+#heroCv{position:absolute;right:0;top:0;width:720px;height:900px;-webkit-mask-image:linear-gradient(to right,transparent 0,#000 45%);mask-image:linear-gradient(to right,transparent 0,#000 45%)}
+.hero-wrap{position:absolute;left:96px;top:150px;width:880px}
+.hero-eye{font:600 14px var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--walk)}
+.hero{font:700 86px/1.02 var(--f-display);letter-spacing:-.02em;margin:20px 0 24px}
+.hero-sub{font:400 23px/1.45 var(--f-body);color:#c3cbd9;margin:0 0 52px;max-width:780px}
+.hero-stats{display:flex;gap:46px}
+.hero-stats div{display:flex;flex-direction:column;gap:8px;max-width:230px}
+.hero-stats b{font:700 54px/1 var(--f-display)}
+.hero-stats span{font:14.5px/1.4 var(--f-body);color:var(--mute)}
+.author{position:absolute;left:96px;bottom:72px;font:600 18px var(--f-body);color:var(--ink)}
+.author span{display:block;font:400 14px var(--f-body);color:var(--mute);margin-top:4px}
+
+/* ================= memory ladder ================= */
+.lad-row{display:grid;grid-template-columns:250px 1fr 104px;gap:16px;align-items:center;height:118px;padding:0 12px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.lad-row:hover{background:var(--panel2)}
+.lad-row.on{background:var(--panel2);border-color:var(--line)}
+.lad-name b{display:block;font:600 18px var(--f-body)}
+.lad-name span{font:13px var(--f-mono);color:var(--mute)}
+.lad-bar{height:26px;background:#0a0e15;border-radius:6px;overflow:hidden}
+.lad-bar div{height:100%;width:0;border-radius:6px;transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.lad-v{font:600 20px var(--f-mono);text-align:right}
+.an{display:flex;justify-content:space-between;align-items:baseline;padding:7px 10px;border-radius:7px;font:15px var(--f-body);color:#c3cbd9}
+.an b{font:600 17px var(--f-mono);color:var(--ink)}
+.an.on{background:var(--panel2);color:var(--ink)}
+
+/* ================= i-j-z vs i-k-j ================= */
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.pane .kick{margin-bottom:6px}
+.pane pre{margin:0 0 12px;font:14px/1.5 var(--f-mono);color:#c3cbd9}
+.bg-row{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.bg-row .pl{width:44px;font:11px var(--f-mono);color:var(--mute);text-align:right;border-radius:4px;padding:1px 4px}
+.bg-row.on .pl{background:var(--walk);color:#1a1200}
+.bg-cells{display:flex;gap:2px}
+.bc{width:30px;height:30px;border-radius:3px}
+.bc.cur{outline:3px solid #fff;outline-offset:1px;position:relative;z-index:2}
+.pstat{font:14px/1.7 var(--f-mono);color:var(--mute);margin-top:12px}
+.pstat b{color:var(--ink)}
+
+/* ================= blocking ================= */
+.tri{display:flex;gap:30px;align-items:flex-start;justify-content:center;margin-top:6px}
+.tri .mt2{font:600 14px var(--f-mono);margin-bottom:6px;display:flex;justify-content:space-between}
+.tri .mt2 span:last-child{color:var(--mute);font-weight:400;font-size:12px}
+.tg{position:relative;display:grid;grid-template-columns:repeat(12,22px);gap:1px}
+.tg .c{width:22px;height:22px;border-radius:2px}
+.tg .c{justify-self:start;align-self:start}
+.tov{position:absolute;border:3px solid #fff;border-radius:5px;transition:left .35s,top .35s;pointer-events:none;box-shadow:0 0 14px rgba(255,255,255,.35)}
+.tov i{position:absolute;right:-3px;bottom:-24px;font:700 12px var(--f-mono);font-style:normal;padding:2px 6px;border-radius:4px;background:var(--l2);color:#04212a}
+.blk-code{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px}
+.blk-cnt{font:15px/1.8 var(--f-mono);color:var(--mute)}
+.blk-cnt b{color:var(--ink);font-size:18px}
+
+/* ================= packing ================= */
+#packSvg rect.seg{transition:transform .9s cubic-bezier(.5,0,.25,1)}
+#packSvg text{font-family:var(--f-mono)}
+
+/* ================= registers ================= */
+.rg{display:flex;flex-direction:column;gap:16px;margin-top:6px}
+.rg-lab{font:600 13px var(--f-mono);color:var(--mute);width:150px;flex:none}
+.rg-brow{display:flex;align-items:center;gap:12px}
+.vec{display:flex;gap:2px;padding:3px;border-radius:6px;border:1px solid var(--line);position:relative}
+.vec i{position:absolute;top:-17px;left:2px;font:600 10.5px var(--f-mono);color:var(--mute);font-style:normal}
+.lane{width:30px;height:30px;border-radius:3px;display:flex;align-items:center;justify-content:center;font:600 11px var(--f-mono);color:#0b0f16}
+.rg-main{display:flex;gap:12px;align-items:flex-start;margin-top:10px}
+.rg-acol{display:flex;flex-direction:column;gap:8px;margin-top:2px}
+.rg-acc{display:grid;grid-template-columns:repeat(4,auto);gap:8px 12px}
+.rg-stat{font:15px/1.8 var(--f-mono);color:var(--mute);margin-top:14px}
+.rg-stat b{color:var(--ink)}
+
+/* ================= staircase ================= */
+.st-row{display:grid;grid-template-columns:330px 1fr 110px 96px;gap:18px;align-items:center;height:104px;border-bottom:1px solid var(--line)}
+.st-row:last-of-type{border-bottom:0}
+.st-name b{display:block;font:600 21px var(--f-body)}
+.st-name span{font:13px/1.35 var(--f-body);color:var(--mute)}
+.st-bar{height:34px;background:#0a0e15;border-radius:7px;overflow:hidden;position:relative}
+.st-bar div{height:100%;width:0;border-radius:7px;transition:width 1.1s cubic-bezier(.2,.7,.2,1)}
+.st-t{font:600 22px var(--f-mono);text-align:right}
+.st-x{font:700 26px var(--f-display);text-align:right}
+.st-step{position:absolute;left:-4px;font:600 12px var(--f-mono);color:var(--walk);background:var(--panel);padding:0 6px;transform:translateY(-50%)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.split div{background:var(--panel2);border-radius:10px;padding:14px 16px}
+.split b{display:block;font:700 40px/1 var(--f-display)}
+.split span{font:14px var(--f-body);color:var(--mute)}
+
+/* ================= conclusions ================= */
+.takeaways{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:44px}
+.tk{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:36px 34px;display:grid;grid-template-columns:72px 1fr;gap:10px 16px;min-height:236px;align-content:start}
+.tk .no{font:700 60px/1 var(--f-display);color:var(--walk);grid-row:span 2}
+.tk b{font:600 26px/1.3 var(--f-body)}
+.tk p{margin:0;font:19px/1.5 var(--f-body);color:#c3cbd9}
+.endbar{margin-top:44px;display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 26px}
+.endbar .q{font:700 40px var(--f-display)}
+.endbar a{font:600 16px var(--f-mono);color:var(--l2);text-decoration:none}
+
+/* ================= step-by-step reveal (→ shows the next .frag) ================= */
+.frag{transition:opacity .45s, transform .45s}
+.frag.hid{opacity:0;transform:translateY(10px);pointer-events:none}
+
+/* ================= hook: data ×4, work ×8, time ×45 ================= */
+.grow{display:grid;grid-template-columns:112px 1fr;gap:14px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.grow .gx{font:700 50px/1 var(--f-display);letter-spacing:-.02em}
+.grow b{display:block;font:600 19px var(--f-body);color:var(--ink);margin-bottom:3px}
+.grow span{font:14px/1.5 var(--f-mono);color:#c3cbd9}
+.grow span em{font-style:normal;color:var(--ink);font-weight:600}
+.fmark{display:none}
+.frag.fin{display:inline-block}
+.chainbox{border-top:1px solid var(--line);padding:12px 0 4px}
+.chain{display:flex;align-items:flex-start;gap:14px}
+.chain>div{display:flex;flex-direction:column;align-items:center;min-width:96px}
+.chain b{font:700 46px/1 var(--f-display);letter-spacing:-.02em}
+.chain b.ink{color:var(--ink)} .chain b.cool{color:hsl(190 80% 60%)} .chain b.warm{color:hsl(32 90% 62%)}
+.chain span{font:600 14px var(--f-body);color:#c3cbd9;margin-top:4px}
+.chain i{font:400 30px/46px var(--f-body);color:var(--mute);font-style:normal}
+.calc{font:14px/1.6 var(--f-mono);color:#c3cbd9;margin:10px 0 6px}
+.calc em{font-style:normal;color:var(--ink);font-weight:600}
+.mini{display:flex;align-items:center;gap:8px;margin:2px 0 6px 0;font:600 15px var(--f-mono);color:var(--mute)}
+.mini .mg{display:grid;grid-template-columns:repeat(6,11px);gap:2px}
+.mini .mg i{width:11px;height:11px;border-radius:2px}
+
+/* ================= TLB analogy ================= */
+.tb-main{display:grid;grid-template-columns:410px 250px 1fr;gap:22px;height:450px}
+.tb-row{display:flex;align-items:center;gap:8px;margin-bottom:5px;border:2px solid transparent;border-radius:7px;padding:2px 4px;transition:border-color .2s, box-shadow .2s}
+.tb-row.intlb{border-color:var(--hit);box-shadow:0 0 9px rgba(81,207,102,.35)}
+.tb-row .pl{width:48px;font:600 12px var(--f-mono);color:var(--mute)}
+.tb-cells{display:flex;gap:3px}
+.tb-c{width:38px;height:38px;border-radius:4px}
+.tb-c.seen{filter:brightness(1.65)}
+.tb-c.cur{outline:3px solid #fff;outline-offset:1px;position:relative;z-index:2}
+.tb-slot{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:center;height:64px;margin-bottom:10px;padding:0 14px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+.tb-slot .n{font:600 12px var(--f-mono);color:var(--mute)}
+.tb-slot .v{font:600 21px var(--f-mono)}
+.tb-slot .v small{font:13px var(--f-mono);color:var(--mute);margin-left:8px}
+.tb-slot .age{margin-top:6px}
+.tb-index{position:relative;border:1px solid var(--line);border-radius:10px;background:#0a0e15;padding:12px 14px 16px;transition:border-color .2s, box-shadow .2s;overflow:hidden}
+.tb-index.busy{border-color:var(--walk);box-shadow:0 0 20px rgba(255,169,77,.45)}
+.tb-index .ix{display:flex;justify-content:space-between;font:14px/1 var(--f-mono);color:var(--mute);padding:8px 8px;border-radius:5px}
+.tb-index .ix.on{background:rgba(255,169,77,.2);color:var(--ink)}
+.tb-index .bar{position:absolute;left:0;bottom:0;height:5px;width:0;background:var(--walk)}
+.tb-msg{font:500 17px/1.45 var(--f-body);color:#c3cbd9;height:52px;margin-top:4px}
+.tb-msg b{color:var(--ink)}
+.tb-msg .tag{font:700 12px var(--f-mono);padding:2px 7px;border-radius:4px;margin-right:8px;vertical-align:2px}
+.tb-tl{display:flex;flex-wrap:wrap;gap:3px;height:14px;margin-top:8px}
+.tb-tl i{width:11px;height:11px;border-radius:2px}
+.tb-cnt{font:15px var(--f-mono);color:var(--mute);margin-top:12px}
+.tb-cnt b{font-weight:600}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- ============ TITLE ============ -->
+<section class="slide active" id="sT">
+  <canvas id="heroCv"></canvas>
+  <div class="navinfo abs"><span class="pg"></span> · <kbd>←</kbd><kbd>→</kbd> skaidrės · <kbd>F</kbd> visas ekranas</div>
+  <div class="hero-wrap">
+    <div class="hero-eye">Kompiuterių architektūra · Vilniaus universitetas</div>
+    <h1 class="hero">Kai atmintis svarbiau<br>už procesorių</h1>
+    <p class="hero-sub">Matricų daugyba Apple M2 Pro: TLB riba ties n ≈ 3547 ir kelias iki 945× pagreitėjimo</p>
+    <div class="hero-stats">
+      <div><b class="bad">3×</b><span>sulėtėjimas, kai matrica viršija TLB aprėptį</span></div>
+      <div><b class="warm">125×</b><span>tas pats vienas branduolys, kita prieiga prie atminties</span></div>
+      <div><b class="good">945×</b><span>GPU, palyginti su pradiniu variantu</span></div>
+    </div>
+  </div>
+  <div class="author">Dmitrij Kosmakov<span>Laboratorinis darbas: lygiagreti matricų daugyba</span></div>
+</section>
+
+<!-- ============ HOOK ============ -->
+<section class="slide" id="sHook">
+  <div class="topbar">
+    <h1><span class="eyebrow">Mįslė</span>Dvigubai didesnė matrica – 45 kartus lėčiau</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card" style="position:relative"><div class="row-btns" style="position:absolute;left:112px;top:22px;margin:0;z-index:1"><div class="seg" id="hookScale"><button data-v="lin">tiesinė</button><button data-v="log" aria-pressed="true">logaritminė</button></div><span class="mono" style="color:var(--mute);font-size:13px">skalė</span></div><svg id="hookChart" viewBox="0 0 956 750" width="956" height="750"></svg></div>
+    <div class="card">
+      <p class="kick">seq-base · i-j-z · 1 branduolys · n = 2000 → 4000</p>
+      <span class="frag fmark"></span><span class="frag fmark"></span><span class="frag fmark"></span>
+      <div class="frag chainbox">
+        <div class="chain">
+          <div><b class="ink">×2</b><span>matricos kraštinė</span></div><i>→</i>
+          <div><b class="cool">×4</b><span>duomenų</span></div><i>→</i>
+          <div><b class="warm">×8</b><span>darbo</span></div>
+        </div>
+        <p class="calc">pvz. 1024 × 1024 → 2048 × 2048<br>
+          duomenų: 3 × 1024² ≈ <em>3,1 mln.</em> → 3 × 2048² ≈ <em>12,6 mln.</em><br>
+          darbo: n² elementų × n daugybų = n³<br>
+          1024³ ≈ <em>1,07 mlrd.</em> → 2048³ ≈ <em>8,6 mlrd.</em></p>
+        <div class="mini" id="hookMini"></div>
+      </div>
+      <div class="grow frag"><div class="gx warm" id="hookGx">×1,5</div><div><b>laiko</b><span>3500 → 4000: tik +14 % dydžio → ×1,5 darbo<br>tikėjomės 47 s × 1,5 ≈ <em>70 s</em><br><span class="frag fin">gavome <em class="bad">208 s</em> – 4,4 karto daugiau</span></span></div></div>
+      <div class="frag" style="border-top:1px solid var(--line);padding-top:14px">
+        <p class="lead">Ir ne tolygiai, o <b>šuoliu</b>: tarp n = 3550 ir 3700 – beveik 3×.</p>
+        <p class="note2" style="margin-top:0">Podėlis? Perkaitimas? Ne – patikrinta atskirais eksperimentais.</p>
+      </div>
+      <div class="row-btns"><button class="btn" id="hookReveal">Rodyti seq-opt</button></div>
+      <p class="lead" id="hookAns" style="display:none;margin-top:16px">Tas pats kompiuteris, tas pats darbas, kita prieiga prie atminties: <b class="good">1,66 s</b> vietoj 208 s ir jokio šuolio.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MEMORY LADDER ============ -->
+<section class="slide" id="sMem">
+  <div class="topbar">
+    <h1><span class="eyebrow">Apple M2 Pro · išmatuota (memlat)</span>Kiek kainuoja vienas skaitymas</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <div class="row-btns" style="margin:0 0 12px">
+        <div class="seg" id="memScale"><button data-v="log" aria-pressed="true">logaritminė</button><button data-v="lin">tiesinė</button></div>
+        <span class="mono" style="color:var(--mute);font-size:13px">skalė · spustelėkite eilutę</span>
+      </div>
+      <div id="ladder"></div>
+      <p class="note2">Rodyklių sekimas (pointer chasing) atsitiktine tvarka, 1 gija, P branduolys. Taktai – esant 3,5 GHz. Šaltinis: docs/memory.md.</p>
+    </div>
+    <div class="card">
+      <p class="kick">Jei registras būtų 1 sekundė</p>
+      <div id="analogy"></div>
+      <div class="hr"></div>
+      <p class="kick">Talpa ir aprėptis</p>
+      <table class="tbl">
+        <tr><td>L1 duomenų podėlis</td><td>128 KB</td></tr>
+        <tr><td>podėlio eilutė · puslapis</td><td>128 B · 16 KB</td></tr>
+        <tr><td>TLB → aprėptis</td><td>≈ 3072 įr. → 48 MB</td></tr>
+      </table>
+      <p class="lead" style="margin-top:16px">Viena matrica, kai n = 4000, užima <b>64 MB</b> – daugiau nei visa TLB aprėptis.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TLB ANALOGY ============ -->
+<section class="slide" id="sTlb">
+  <div class="topbar">
+    <h1><span class="eyebrow">Kas yra TLB · analogija</span>Knyga, turinys ir knygelė su žymėmis</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <div class="controls" style="margin:0 0 14px">
+        <span style="color:var(--mute)">skaityti</span>
+        <div class="seg" id="tbOrd"><button data-v="col" aria-pressed="true">stulpeliu ↓</button><button data-v="row">eilute →</button></div>
+        <label>puslapių <input type="range" id="tbN" min="2" max="8" value="4"><span class="val" id="tbNv">4</span></label>
+        <button class="btn primary" id="tbPlay">▶ Paleisti</button>
+        <button class="btn" id="tbStep">Žingsnis<kbd>S</kbd></button>
+        <button class="btn" id="tbEnd">Iki galo</button>
+        <button class="btn" id="tbReset">⟲<kbd>R</kbd></button>
+      </div>
+      <div class="tb-main">
+        <div><p class="kick">Knyga = matrica B · eilutė = puslapis</p><div id="tbBook"></div></div>
+        <div><p class="kick">Knygelė (TLB) · 4 žymės</p><div id="tbSlots"></div></div>
+        <div><p class="kick">Turinys (puslapių lentelė)</p>
+          <div class="tb-index" id="tbIndex"><div id="tbIx"></div><div class="bar" id="tbBar"></div></div>
+          <p class="note2">guli atmintyje · ieškoti ≈ 10× lėčiau</p></div>
+      </div>
+      <div class="tb-msg" id="tbMsg"></div>
+      <div class="tb-tl" id="tbTl"></div>
+      <div class="tb-cnt" id="tbCnt"></div>
+    </div>
+    <div class="card">
+      <p class="kick">Analogija</p>
+      <p class="lead"><b>Atmintis</b> suskirstyta į puslapius – kaip knyga.</p>
+      <p class="lead">Kur iš tikrųjų guli kiekvienas puslapis, parašyta <b class="warm">turinyje</b> (puslapių lentelėje). Jis didelis ir pats guli atmintyje – ieškoti jame lėta.</p>
+      <p class="lead">Todėl procesorius turi mažą <b class="good">knygelę su žymėmis – TLB</b>: neseniai naudoti puslapiai randami iškart.</p>
+      <div class="hr"></div>
+      <p class="kick">Kiek kartų teko ieškoti turinyje</p>
+      <svg id="tbChart" viewBox="0 0 484 236" width="484" height="236"></svg>
+      <div class="hr"></div>
+      <p class="lead">M2 Pro knygelėje – <b>≈ 3072 žymės</b>. Kai n = 4000, vienas B stulpelis paliečia <b class="bad">≈ 3900 puslapių</b>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 1: simulator ============ -->
+<section class="slide" id="s1">
+  <div class="topbar">
+    <h1><span class="eyebrow">Žaislinis kompiuteris · tikras LRU modelis</span>Kodėl ėjimas stulpeliu „numuša“ TLB</h1>
+    <div class="navinfo"><span class="pg">1 / 2</span> · <kbd>←</kbd><kbd>→</kbd> skaidrės · <kbd>F</kbd> visas ekranas</div>
+  </div>
+  <div class="controls">
+    <label>N <input type="range" id="nIn" min="4" max="64" value="8" style="width:170px"><input type="number" class="num" id="nVal" min="4" max="64" value="8"></label>
+    <div class="seg" id="orderSeg"><button data-v="ijz" aria-pressed="true">i-j-z</button><button data-v="ikj">i-k-j</button></div>
+    <label>greitis <input type="range" id="spIn" min="0" max="100" value="12"><span class="val" id="spVal" style="min-width:58px">4/s</span></label>
+    <button class="btn primary" id="playBtn">▶ Paleisti</button>
+    <button class="btn" id="stepBtn">Žingsnis<kbd>S</kbd></button>
+    <button class="btn" id="colBtn">Ciklas<kbd>C</kbd></button>
+    <button class="btn" id="endBtn">Iki galo<kbd>T</kbd></button>
+    <button class="btn" id="resetBtn">⟲<kbd>R</kbd></button>
+    <span class="chip" id="chip" style="margin-left:auto"></span><span class="chip" id="chip2"></span>
+  </div>
+
+  <div class="sim">
+    <div class="col left">
+      <div class="lfoldbar" id="lfoldBar" title="Rodyti kodą, kreipinį ir skaitiklius (K)"><button class="fold" id="lfoldBtn2">▸</button><span>Kodas · Kreipinys · Kas vyksta · Skaitikliai</span></div>
+      <div class="panel">
+        <div class="ptitle"><span>Kodas</span><span><span id="orderName">seq-base</span><button class="fold inl" id="lfoldBtn" title="Slėpti kairę skiltį (K)">◂</button></span></div>
+        <pre class="code" id="code"></pre>
+        <div class="vars" id="vars"></div>
+      </div>
+      <div class="panel">
+        <div class="ptitle"><span>Kreipinys</span><span>puslapis 64 B · eilutė 16 B</span></div>
+        <div class="elem" id="elem">–</div>
+        <div class="bits" id="bits"></div>
+        <div class="addrhex" id="addrhex"></div>
+      </div>
+      <div class="panel banner" id="banner"><div class="ptitle"><span>Kas vyksta</span></div><div id="bannerBody" style="color:var(--mute);font-weight:400">Paspauskite <b>Žingsnis</b> arba <b>Paleisti</b>.</div></div>
+      <div class="panel" style="margin-top:auto">
+        <div class="ptitle"><span>Skaitikliai</span><span>TLB praleid.: <b class="kA" id="mA">A 0</b> · <b class="kB" id="mB">B 0</b> · <b class="kC" id="mC">C 0</b></span></div>
+        <div class="rates">
+          <div title="TLB praleidimai / visi kreipiniai"><i>TLB praleid. (iš visų)</i><b id="tR">–</b></div>
+          <div title="L1 praleidimai / visi kreipiniai"><i>L1 praleid. (iš visų)</i><b id="cR">–</b></div>
+        </div>
+        <table class="stats bd">
+          <tr><th>iš kur gauti duomenys</th><th>kreipinių</th><th>× kaina</th><th>laikas</th><th>dalis</th></tr>
+          <tr><td><i class="sw" style="background:var(--hit)"></i>L1</td><td id="bCn">0</td><td>1 ns</td><td id="bCt">0 ns</td><td id="bCp">–</td></tr>
+          <tr><td><i class="sw" style="background:var(--ram)"></i>RAM</td><td id="bRn">0</td><td>117 ns</td><td id="bRt">0 ns</td><td id="bRp">–</td></tr>
+          <tr><td><i class="sw" style="background:var(--walk)"></i>psl. lentelė</td><td id="bWn">0</td><td>8,6 ns</td><td id="bWt">0 ns</td><td id="bWp">–</td></tr>
+          <tr class="tot"><td>iš viso</td><td id="bAn">0</td><td id="tPer" title="vidutinė vieno kreipinio kaina">–</td><td id="tTime">0 ns</td><td></td></tr>
+        </table>
+        <div class="stack"><div id="sbC" style="background:var(--hit)"></div><div id="sbR" style="background:var(--ram)"></div><div id="sbW" style="background:var(--walk)"></div></div>
+        <div class="prog"><div id="progBar"></div></div>
+      </div>
+    </div>
+
+    <div class="col" id="rightCol">
+      <div class="panel mats" id="mats"></div>
+      <div class="panel" id="stripPanel">
+        <div class="ptitle"><span>Virtualioji atmintis · puslapis = 16 int = 4 eilutės</span>
+          <span class="legend"><span><i style="border:2px solid var(--hit)"></i>vertimas yra TLB (matricose – šviesu)</span><span><i style="outline:1.5px solid #fff;outline-offset:-2px"></i>eilutė L1</span><span><i style="background:#fff;width:3px"></i>puslapio riba</span><button class="fold inl" id="sfoldBtn" title="Slėpti / rodyti virtualiąją atmintį (V)">▾</button></span></div>
+        <div class="strip" id="strip"></div>
+      </div>
+      <div class="bottom">
+        <div class="foldbar" id="foldBar" title="Rodyti TLB, L1 ir lėtąją atmintį (H)"><span>TLB</span><span>L1</span><span>Lėtoji atmintis</span></div>
+        <button class="fold" id="foldBtn" title="Slėpti / rodyti TLB, L1 ir lėtąją atmintį (H)">▾</button>
+        <div class="panel"><div class="ptitle"><span>TLB · 8 įrašai</span><span id="polName">LRU</span></div><div id="tlb"></div></div>
+        <div class="panel"><div class="ptitle"><span>L1 · 64 eilutės</span><span>≈ 1 ns</span></div><div class="cgrid" id="cache"></div></div>
+        <div class="panel slow"><div class="ptitle" style="margin:0"><span>Lėtoji atmintis</span></div>
+          <div class="box pt" id="ptBox"><b>Puslapių lentelė</b><span>peržiūra +8,6 ns</span></div>
+          <div class="box ram" id="ramBox"><b>Operatyvioji atmintis</b><span>eilutė per ≈117 ns</span></div>
+          <div class="note mono" style="font-size:10.5px;color:var(--mute);line-height:1.35">delsos išmatuotos M2 Pro<br>(docs/memory.md)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 2: real scale ============ -->
+<section class="slide" id="s2">
+  <div class="topbar">
+    <h1><span class="eyebrow">Tas pats modelis · tikri parametrai</span>Modelis numato ribą, matavimas ją patvirtina</h1>
+    <div class="navinfo"><span class="pg">2 / 2</span> · <kbd>←</kbd><kbd>→</kbd> skaidrės</div>
+  </div>
+  <div class="s2">
+    <div class="panel">
+      <div class="toggles">
+        <label><input type="checkbox" id="cbLru" checked> modelis: LRU</label>
+        <label><input type="checkbox" id="cbRnd" checked> modelis: atsitiktinis pakeitimas</label>
+        <label><input type="checkbox" id="cbMeas" checked> matavimas (seq-base, n = 200)</label>
+        <span id="calcState" style="margin-left:auto" class="mono"></span>
+      </div>
+      <svg id="chart" viewBox="0 0 1000 690" width="1000" height="690"></svg>
+    </div>
+    <div class="panel">
+      <div class="ptitle"><span>M2 Pro</span></div>
+      <p>Puslapis <b>16 KB</b> (4096 int), TLB ≈ <b>3072</b> įrašai → aprėptis 48 MB.</p>
+      <p>Ėjimas matrix2 stulpeliu kiekvienu žingsniu patenka į kitą puslapį, todėl vienas stulpelis paliečia beveik visą matricą:</p>
+      <div class="formula">4·k·p / 16384 &gt; 3072<br>⇒ k = p &gt; <em>3547</em></div>
+      <p>Simuliatorius be jokių laisvų parametrų: tik puslapio dydis, TLB talpa ir i-j-z kreipinių seka.</p>
+      <p><b style="color:var(--hit)">LRU</b> duoda vertikalų šuolį: ciklinis ėjimas, ilgesnis už TLB, yra blogiausias LRU atvejis. Ne 100 %, o ≈ 87 %, nes eilutė (14 KB) trumpesnė už puslapį ir dalis žingsnių lieka tame pačiame puslapyje.</p>
+      <p><b style="color:var(--walk)">Atsitiktinis pakeitimas</b> – kitas kraštutinumas: šuolis virsta nuolydžiu. Tikras TLB (aibinis, ne griežtas LRU) yra tarp jų – perėjimas užtrunka 3550–3700.</p>
+      <p class="note">Matavimas: n = 200, keičiamas tik k = p, todėl šuolį lemia matrix2 dydis, o ne darbo kiekis ar perkaitimas (docs/tlb_cliff.md, 4 sk.).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 1: i-k-j ============ -->
+<section class="slide" id="sIkj">
+  <div class="topbar">
+    <h1><span class="eyebrow">1 žingsnis · ciklų tvarka</span>Sukeičiame du ciklus – 43× greičiau</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <div class="duo">
+        <div class="pane" id="paneIjz"><div class="kick">i-j-z · seq-base</div><pre>for i: for j: for z:
+  C[i][j] += A[i][z] · <span class="kB">B[z][j]</span>   <span class="bad">↓ stulpeliu</span></pre><div class="bgrid"></div><div class="pstat"></div></div>
+        <div class="pane" id="paneIkj"><div class="kick">i-k-j · opt</div><pre>for i: for z: for j:
+  C[i][j] += A[i][z] · <span class="kB">B[z][j]</span>   <span class="good">→ eilute</span></pre><div class="bgrid"></div><div class="pstat"></div></div>
+      </div>
+      <p class="note2">Matrica B. Kiekviena eilutė – atskiras puslapis, kaip M2: 4000 int eilutė (16 000 B) ≈ 16 KB puslapis. TLB čia – 4 įrašai, LRU.</p>
+      <div class="row-btns"><button class="btn" id="ikjPlay">⏸ Pauzė</button><button class="btn" id="ikjReset">⟲ Iš naujo</button></div>
+    </div>
+    <div class="card">
+      <p class="kick">n = 4000 · 1 branduolys · total</p>
+      <div class="bignum">208 s → <span class="good">4,80 s</span></div>
+      <p class="lead" style="margin-top:14px">Vidinis ciklas eina B <b>eilute</b>: vienas TLB įrašas panaudojamas 4096 kartų iš eilės. TLB ribos nebėra.</p>
+      <div class="hr"></div>
+      <p class="kick">Nauja siena – RAM pralaidumas</p>
+      <p class="lead">Kiekvienai A eilutei perskaitoma <b>visa B</b> (64 MB): 4000 × 64 MB = <b>256 GB</b> per vieną daugybą.</p>
+      <p class="lead">Viena gija skaito <b>54 GB/s</b> – 93 % išmatuoto vienos gijos pralaidumo. 8 gijos duoda tik <b>4,4×</b>: visos dalijasi ≈ 122 GB/s.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 2: blocking ============ -->
+<section class="slide" id="sBlock">
+  <div class="topbar">
+    <h1><span class="eyebrow">2 žingsnis · blokavimas (tiling)</span>B blokas lieka podėlyje ir naudojamas daug kartų</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <div class="tri" id="blkMats"></div>
+      <div class="blk-code">
+        <pre class="snip" id="blkCode"></pre>
+        <div class="blk-cnt" id="blkCnt"></div>
+      </div>
+      <div class="row-btns"><button class="btn" id="blkPlay">⏸ Pauzė</button><button class="btn" id="blkStep">Žingsnis</button><button class="btn" id="blkReset">⟲ Iš naujo</button></div>
+    </div>
+    <div class="card">
+      <p class="kick">n = 4000 · seq-opt: B blokas 512 × 512 int = 1 MB – telpa podėlyje (16 MB)</p>
+      <table class="tbl">
+        <tr><th></th><th>B srautas iš RAM</th></tr>
+        <tr><td>be blokavimo (i-k-j)</td><td class="bad">4000 × 64 MB = 256 GB</td></tr>
+        <tr class="best"><td>su blokavimu</td><td>64 MB (kiekvienas blokas – 1 kartą)</td></tr>
+      </table>
+      <div class="hr"></div>
+      <p class="kick">openmp-opt2 derinimas · mul, n = 4000</p>
+      <table class="tbl">
+        <tr><th></th><th>1 gija</th><th>8 gijos</th></tr>
+        <tr><td>opt (i-k-j, be blokavimo)</td><td>4,79 s</td><td>0,93 s</td></tr>
+        <tr class="best"><td>+ tik blokavimas</td><td>3,53 s</td><td>0,46 s</td></tr>
+      </table>
+      <p class="lead" style="margin-top:16px">Su 8 gijomis blokavimas duoda <b>2×</b>: gijos nebesigrumia dėl RAM pralaidumo – jų darbinis rinkinys gyvena podėlyje.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 3: packing ============ -->
+<section class="slide" id="sPack">
+  <div class="topbar">
+    <h1><span class="eyebrow">3 žingsnis · B bloko pakavimas</span>Iš 512 puslapių – į 64</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <svg id="packSvg" viewBox="0 0 956 640" width="956" height="640"></svg>
+      <div class="row-btns"><button class="btn primary" id="packBtn">Supakuoti</button><span class="mono" id="packTxt" style="font-size:15px;color:var(--mute)"></span></div>
+    </div>
+    <div class="card">
+      <p class="kick">n = 4000 · B blokas 512 × 512 int = 1 MB</p>
+      <table class="tbl">
+        <tr><th></th><th>puslapių</th><th>L1 TLB ≈ 256–384</th></tr>
+        <tr><td>blokas matricoje</td><td class="bad">≈ 512</td><td class="bad">netelpa</td></tr>
+        <tr class="best"><td>supakuotas buferis</td><td>64</td><td>telpa</td></tr>
+      </table>
+      <p class="lead" style="margin-top:18px">Matricoje bloko eilutė – tik 2 KB iš 16 KB eilutės, todėl <b>kiekviena bloko eilutė guli kitame puslapyje</b>.</p>
+      <p class="lead">Mikrobranduolys skaito 16 stulpelių juostą žemyn per 512 eilučių – tai vėl ėjimas stulpeliu, tik mažesnis.</p>
+      <p class="lead">Supakavus juosta tampa ištisine: skaitoma <b>griežtai nuosekliai</b>, po 64 B. Kopijavimas kainuoja O(n²), o atsiperka O(n³) darbe.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 4: registers ============ -->
+<section class="slide" id="sReg">
+  <div class="topbar">
+    <h1><span class="eyebrow">4 žingsnis · blokavimas registruose</span>64 daugybos per 20 įkėlimų – ir viena klasta</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <p class="kick">Mikrobranduolys 4 × 16: C fragmentas gyvena 16 NEON registrų (po 4 int)</p>
+      <div class="rg" id="rg"></div>
+      <div class="rg-stat" id="rgStat"></div>
+      <div class="row-btns"><button class="btn" id="rgPlay">⏸ Pauzė</button><button class="btn" id="rgReset">⟲ Iš naujo</button></div>
+    </div>
+    <div class="card">
+      <p class="kick">Spąstai: akumuliatoriai išstumiami į steką</p>
+      <div class="row-btns" style="margin:0 0 10px"><div class="seg" id="spillSeg"><button data-v="bug" aria-pressed="true">su klaida</button><button data-v="fix">pataisyta</button></div></div>
+      <pre class="snip" id="spillCpp"></pre>
+      <p class="note2" style="margin:8px 0 6px">karštasis ciklas (supaprastinta schema):</p>
+      <pre class="snip" id="spillAsm"></pre>
+      <table class="tbl" style="margin-top:14px">
+        <tr><th>seq-opt, n = 4000</th><th>mul</th></tr>
+        <tr><td>be eilučių blokavimo</td><td>3,4 s</td></tr>
+        <tr><td>+ BI blokavimas</td><td>3,3 s</td></tr>
+        <tr class="best"><td>+ pataisytas likutis (be stp)</td><td>1,6 s</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STAIRCASE ============ -->
+<section class="slide" id="sStairs">
+  <div class="topbar">
+    <h1><span class="eyebrow">Rezultatai · n = 4000 · total</span>Nuo 208 s iki 0,22 s</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="body2">
+    <div class="card">
+      <div class="row-btns" style="margin:0 0 6px"><div class="seg" id="stScale"><button data-v="log" aria-pressed="true">logaritminė</button><button data-v="lin">tiesinė</button></div><span class="mono" style="color:var(--mute);font-size:13px">skalė</span></div>
+      <div id="stairs"></div>
+    </div>
+    <div class="card">
+      <p class="kick">Iš kur pagreitėjimas</p>
+      <div class="split" style="grid-template-columns:1fr;margin-top:0">
+        <div><b class="warm">×125</b><span>atminties prieiga, tas pats 1 branduolys</span></div>
+        <div><b class="good">×6 / ×7,5</b><span>lygiagretumas: 8 CPU branduoliai / GPU</span></div>
+      </div>
+      <div class="hr"></div>
+      <p class="kick">Sąžininga pastaba</p>
+      <p class="lead">Dalį 125× sudaro pati TLB riba. Žemiau ribos (n = 3500) seq-opt greitesnis <b>47×</b>, ties n = 4000 – <b>125×</b>.</p>
+      <p class="lead">Todėl darbe lygiagretumo pagreitėjimas skaičiuojamas pagal to paties varianto laiką su 1 gija.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CONCLUSIONS ============ -->
+<section class="slide" id="sEnd">
+  <div class="topbar">
+    <h1><span class="eyebrow">Išvados</span>Ką sužinojome apie atmintį</h1>
+    <div class="navinfo"><span class="pg"></span></div>
+  </div>
+  <div class="takeaways">
+    <div class="tk"><div class="no">1</div><b>Prieigos šablonas svarbiau už lygiagretumą</b><p>Vienas branduolys: 125×. Aštuoni branduoliai prie to prideda dar 6×.</p></div>
+    <div class="tk"><div class="no">2</div><b>Riba – ne tik podėlis</b><p>TLB aprėptis (3072 × 16 KB = 48 MB) duoda staigų 3× šuolį ties n ≈ 3547, nors stulpelio duomenys lengvai telpa podėlyje.</p></div>
+    <div class="tk"><div class="no">3</div><b>Paprastas modelis numato ribą</b><p>Puslapio dydis, TLB talpa ir LRU – be laisvų parametrų. Pirma išmatuok aparatūrą, tada aiškink anomalijas.</p></div>
+    <div class="tk"><div class="no">4</div><b>Kiekvienas žingsnis šalina vieną siaurą vietą</b><p>TLB → RAM pralaidumas → atminties operacijos → lygiagretumas. Po kiekvieno pataisymo atsiranda kita riba.</p></div>
+  </div>
+  <div class="endbar"><span class="q">Klausimai?</span><a href="https://dimabreeze.github.io/VU-ComputerArchitecture-Parallel-Lab/">dimabreeze.github.io/VU-ComputerArchitecture-Parallel-Lab</a></div>
+</section>
+
+</div></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const stage = $('#stage');
+
+/* ---------- scaling & slides ---------- */
+function fit(){ const s=Math.min(innerWidth/1600, innerHeight/900); stage.style.transform=`scale(${s})`; stage.dataset.s=s; }
+let rzT=0;
+addEventListener('resize', ()=>{ fit(); clearTimeout(rzT); rzT=setTimeout(()=>{ if(dense && typeof rebuildView==='function') rebuildView(); },150); });
+fit();
+const slides=[...document.querySelectorAll('.slide')]; let cur=0;
+slides.forEach((sl,i)=>sl.querySelectorAll('.pg').forEach(p=>p.textContent=`${i+1} / ${slides.length}`));
+const onEnter={ s1:()=>rebuildView(), s2:()=>startSweep() }, onLeave={}, onFrag={};
+function go(i){
+  i=Math.max(0,Math.min(slides.length-1,i));
+  const fwd=i>cur;
+  const prev=slides[cur]; prev.classList.remove('active'); if(onLeave[prev.id]) onLeave[prev.id]();
+  cur=i; slides[cur].classList.add('active');
+  // step-by-step parts: hidden when arriving forward, all shown when coming back
+  slides[cur].querySelectorAll('.frag').forEach(f=>f.classList.toggle('hid',fwd));
+  try{ history.replaceState(null,'','#'+(cur+1)); }catch(e){}
+  if(onEnter[slides[cur].id]) onEnter[slides[cur].id]();
+}
+
+/* ---------- toy machine ---------- */
+const PAGE=16, LINE=4, TLBN=8, CACHEN=64, BASE_VPN=0x10;
+const COST={hit:1, ram:117, walk:8.6};
+const HUE={A:212,B:32,C:275};
+const tone=(m,par)=>`hsl(${HUE[m]} ${par?58:46}% ${par?44:29}%)`;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* fully-associative cache with fixed slots (for drawing); LRU in O(1) via Map insertion order */
+class SlotCache{
+  constructor(cap,policy,rng){this.cap=cap;this.policy=policy;this.rng=rng;this.keys=new Array(cap).fill(null);this.last=new Array(cap).fill(0);this.idx=new Map();this.free=[];for(let q=cap-1;q>=0;q--)this.free.push(q);this.t=0;}
+  access(k){
+    this.t++; let s=this.idx.get(k);
+    if(s!==undefined){ this.last[s]=this.t; this.idx.delete(k); this.idx.set(k,s); return {hit:true,slot:s,evicted:null}; }
+    let ev=null;
+    if(this.free.length) s=this.free.pop();
+    else {
+      if(this.policy==='lru'){ ev=this.idx.keys().next().value; s=this.idx.get(ev); }
+      else { s=Math.floor(this.rng()*this.cap); ev=this.keys[s]; }
+      this.idx.delete(ev);
+    }
+    this.keys[s]=k; this.idx.set(k,s); this.last[s]=this.t;
+    return {hit:false,slot:s,evicted:ev};
+  }
+  ranks(){ const f=[]; this.keys.forEach((k,s)=>{if(k!==null)f.push(s)}); f.sort((a,b)=>this.last[b]-this.last[a]); const r=new Array(this.cap).fill(-1); f.forEach((s,i)=>r[s]=i); return r; }
+}
+
+let N=8, order='ijz', speed=4, playing=false;
+let pp=0, bases={}, total=0, blk=1, pos=0, tlb, cache, st, lastRes=null;
+let cellEl, intEl, lineEl, pageEl, tlbEl=[], cacheEl=[];
+let cellPage={A:[],B:[],C:[]}, mtEl={}, dense=false, matCv={}, flashes=[], curM=null, curIdx=0, painting=false;
+const folds={left:false, strip:false, bottom:false};
+/* height of the matrix panel: as tall as the matrices can use, leaving the rest to the memory strip */
+function layoutRight(){
+  const col=$('#rightCol'), mats=$('#mats'); if(!col.clientHeight) return;
+  const H=col.clientHeight, gaps=16, bottomH=folds.bottom?24:236;
+  const WL=Math.floor((mats.clientWidth-24-36)/3);          // three squares side by side
+  mats.style.height = (folds.strip ? H-bottomH-24-gaps : Math.min(WL+44, H-bottomH-200-gaps)) + 'px';
+}
+
+const CODE={
+  ijz:{name:'seq-base · i-j-z', lines:[
+    'for (i = 0; i < N; i++)',
+    '  for (j = 0; j < N; j++) {',
+    '    sum = 0;',
+    '    for (z = 0; z < N; z++)',
+    '      sum += A[i][z] * B[z][j];',
+    '    C[i][j] = sum;',
+    '  }']},
+  ikj:{name:'opt · i-k-j', lines:[
+    'for (i = 0; i < N; i++)',
+    '  for (z = 0; z < N; z++) {',
+    '    a = A[i][z];',
+    '    for (j = 0; j < N; j++)',
+    '      C[i][j] += a * B[z][j];',
+    '  }',
+    '']}
+};
+
+const addrOf=(m,r,c)=>bases[m]*PAGE + r*N + c;           // int address
+function pageInfo(vpn){ for(const m of 'ABC') if(vpn>=bases[m] && vpn<bases[m]+pp) return {m,rel:vpn-bases[m]}; return {m:'?',rel:0}; }
+const pLabel=vpn=>{const p=pageInfo(vpn);return p.m+p.rel;};
+const lLabel=line=>{const vpn=Math.floor(line/(PAGE/LINE));return pLabel(vpn)+'·'+(line%(PAGE/LINE));};
+const hex=(v,w)=>'0x'+v.toString(16).toUpperCase().padStart(w,'0');
+
+/* access k of the loop nest, computed on the fly (N=64 -> 528k accesses, no array) */
+function setupStream(){ blk=2*N+1; total=N*N*blk; }
+function accessAt(k){
+  const g=Math.floor(k/blk), r=k%blk, o=Math.floor(g/N), q=g%N;
+  if(order==='ijz'){ const i=o, j=q;
+    if(r<2*N){ const z=r>>1; return (r&1)? {m:'B',r:z,c:j,ln:4,i,j,z,g} : {m:'A',r:i,c:z,ln:4,i,j,z,g}; }
+    return {m:'C',r:i,c:j,ln:5,i,j,z:null,g};
+  } else { const i=o, z=q;
+    if(r===0) return {m:'A',r:i,c:z,ln:2,i,j:null,z,g};
+    const j=(r-1)>>1; return ((r-1)&1)? {m:'C',r:i,c:j,ln:4,i,j,z,g} : {m:'B',r:z,c:j,ln:4,i,j,z,g};
+  }
+}
+
+/* working set of one inner loop vs TLB and cache size */
+function updChip(){
+  const P=new Set(), L=new Set(), add=(m,r,c)=>{ const ia=addrOf(m,r,c); P.add(Math.floor(ia/PAGE)); L.add(Math.floor(ia/LINE)); };
+  if(order==='ijz'){ for(let z=0;z<N;z++){ add('A',0,z); add('B',z,0); } add('C',0,0); }
+  else { add('A',0,0); for(let j=0;j<N;j++){ add('B',0,j); add('C',0,j); } }
+  const set=(el,label,k,cap,unit)=>{ const ok=k<=cap; el.className='chip '+(ok?'ok':'bad'); el.textContent=`${label}: ${k} ${unit} ${ok?'≤':'>'} ${cap} ${ok?'✓':'✗'}`;
+    el.title=`Vidinis ciklas liečia ${k} ${unit}; ${label} talpa ${cap}. ${ok?'Telpa – kitas ciklas juos panaudos pakartotinai.':'Netelpa – ciklinis išstūmimas, kiekvienas kreipinys praleidžia.'}`; };
+  set($('#chip'),'TLB',P.size,TLBN,'psl.'); set($('#chip2'),'L1',L.size,CACHEN,'eil.');
+}
+
+function build(){
+  pp=Math.ceil(N*N/PAGE);
+  bases={A:BASE_VPN, B:BASE_VPN+pp, C:BASE_VPN+2*pp};
+  cellEl={A:[],B:[],C:[]}; cellPage={A:[],B:[],C:[]}; intEl=new Map(); lineEl=new Map(); pageEl=new Map();
+  // matrices
+  const mats=$('#mats'); mats.innerHTML=''; layoutRight();
+  // square for each matrix: limited by panel width (3 side by side) and height
+  const MW = mats.clientWidth ? Math.floor(Math.min((mats.clientWidth-24-36)/3, mats.clientHeight-18-26)) : 244;
+  dense=N>20; matCv={}; flashes=[]; curM=null; curCell=null;
+  const cs=Math.min(60, Math.floor(MW/N)-1);
+  for(const m of 'ABC'){
+    const w=document.createElement('div'); w.className='mat';
+    w.innerHTML=`<div class="mt"><span class="k${m}">${m}</span><span></span></div>`; mtEl[m]=w.querySelector('.mt span:last-child');
+    if(dense){
+      // canvas: every cell snapped to whole device pixels -> no seams at any zoom
+      const k=(+stage.dataset.s||1)*(devicePixelRatio||1), D=Math.round(MW*k), e=i=>Math.round(i*D/N);
+      const cv=document.createElement('canvas'); cv.width=cv.height=D; cv.style.width=cv.style.height=MW+'px';
+      const base=document.createElement('canvas'); base.width=base.height=D; const bx=base.getContext('2d');
+      const gap = D/N>=5 ? 1 : 0; bx.fillStyle='#0a0e15'; bx.fillRect(0,0,D,D);
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+        const vpn=Math.floor(addrOf(m,r,c)/PAGE); bx.fillStyle=tone(m,(vpn-bases[m])%2);
+        bx.fillRect(e(c),e(r),e(c+1)-e(c)-gap,e(r+1)-e(r)-gap);
+      }
+      cv.addEventListener('mousemove',ev=>{ const R=cv.getBoundingClientRect(), c=Math.floor((ev.clientX-R.left)/R.width*N), r=Math.floor((ev.clientY-R.top)/R.height*N);
+        if(r>=0&&r<N&&c>=0&&c<N) cv.title=`${m}[${r}][${c}] · puslapis ${pLabel(Math.floor(addrOf(m,r,c)/PAGE))}`; });
+      matCv[m]={cv,ctx:cv.getContext('2d'),base,D,e,k};
+      w.appendChild(cv); mats.appendChild(w); paintMat(m); continue;
+    }
+    const g=document.createElement('div'); g.className='grid'+(cs<20?' small':''); g.style.gridTemplateColumns=`repeat(${N},${cs}px)`; g.style.setProperty('--cs',cs+'px'); g.style.setProperty('--lf',Math.max(9,Math.round(cs*.42))+'px');
+    for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+      const ia=addrOf(m,r,c), vpn=Math.floor(ia/PAGE), d=document.createElement('div');
+      d.className='cell'+(ia%PAGE===0?' pstart':''); d.style.background=tone(m,(vpn-bases[m])%2);
+      d.title=`${m}[${r}][${c}] · puslapis ${pLabel(vpn)}`; g.appendChild(d); cellEl[m].push(d); cellPage[m].push(vpn);
+    }
+    w.appendChild(g); mats.appendChild(w);
+  }
+  // memory strip: full view (every int) if it fits, otherwise one small square per page
+  const strip=$('#strip'), sp=strip.parentElement, W=(strip.clientWidth||1060)-4;
+  const avail=(sp.clientHeight? sp.clientHeight-sp.querySelector('.ptitle').offsetHeight-24 : 160);
+  const totalP=3*pp; let ic=0;
+  for(let c=14;c>=4;c--){ const per=Math.floor(W/(4*c+3+8+5)); if(Math.ceil(totalP/per)*(4*c+3+8+15)<=avail){ ic=c; break; } }
+  let ps=0;
+  if(!ic) for(ps=18;ps>4;ps--){ const per=Math.floor((W-60)/(ps+3)); if(Math.ceil(totalP/per)*(ps+3)<=avail) break; }
+  strip.innerHTML=''; strip.style.setProperty('--ic',ic+'px'); strip.style.setProperty('--ps',ps+'px'); strip.style.gap=ic?'5px':'3px';
+  for(const m of 'ABC'){
+    if(!ic){ const gl=document.createElement('span'); gl.className='glabel k'+m; gl.textContent=m; strip.appendChild(gl); }
+    for(let p=0;p<pp;p++){
+      const vpn=bases[m]+p, pg=document.createElement('div'); pg.className='page'+(ic?'':' cpt'); pg.title=`${m}${p} · VPN ${hex(vpn,2)}`;
+      for(let l=0;l<PAGE/LINE;l++){
+        const line=vpn*(PAGE/LINE)+l, lr=document.createElement('div'); lr.className='lrow';
+        if(ic){
+          for(let w2=0;w2<LINE;w2++){
+            const ia=line*LINE+w2, idx=ia-bases[m]*PAGE, d=document.createElement('div'); d.className='int';
+            d.style.background = idx<N*N ? tone(m,p%2) : '#1a2130';
+            lr.appendChild(d); intEl.set(ia,d);
+          }
+        } else lr.style.background = (line*LINE-bases[m]*PAGE)<N*N ? tone(m,p%2) : '#1a2130';
+        pg.appendChild(lr); lineEl.set(line,lr);
+      }
+      if(ic){ const pw=document.createElement('div'); pw.className='pw'; pw.appendChild(pg); const lb=document.createElement('small'); lb.innerHTML=`<span class="k${m}">${m}${p}</span>`; pw.appendChild(lb); strip.appendChild(pw); }
+      else strip.appendChild(pg);
+      pageEl.set(vpn,pg);
+    }
+  }
+  // TLB & cache slots
+  const t=$('#tlb'); t.innerHTML=''; tlbEl=[];
+  for(let s=0;s<TLBN;s++){ const d=document.createElement('div'); d.className='tslot'; d.innerHTML=`<span class="n">${s}</span><span class="v">—</span><span class="l"></span><div class="age"><div></div></div>`; t.appendChild(d); tlbEl.push(d); }
+  const c=$('#cache'); c.innerHTML=''; cacheEl=[];
+  for(let s=0;s<CACHEN;s++){ const d=document.createElement('div'); d.className='cslot'; d.textContent='·'; c.appendChild(d); cacheEl.push(d); }
+  // code
+  $('#code').innerHTML=CODE[order].lines.map((l,i)=>`<span class="ln" data-i="${i}">${l.replace(/([ABC])\[/g,(x,m)=>`<span class="k${m}">${m}</span>[`)||' '}</span>`).join('');
+  $('#orderName').textContent=CODE[order].name;
+}
+
+function reset(){
+  playing=false; updPlay();
+  tlb=new SlotCache(TLBN,'lru'); cache=new SlotCache(CACHEN,'lru');
+  st={acc:0,th:0,tm:0,ch:0,c1m:0,cm:0,mb:{A:0,B:0,C:0},t:0};
+  build(); setupStream(); pos=0; lastRes=null; updChip();
+  renderState(); renderAccess(null,false);
+  $('#bannerBody').innerHTML='Paspauskite <b>Žingsnis</b> arba <b>Paleisti</b>.'; $('#bannerBody').style.color='var(--mute)';
+}
+
+function stepOnce(){
+  if(pos>=total) return null;
+  const a=accessAt(pos++), ia=addrOf(a.m,a.r,a.c), vpn=Math.floor(ia/PAGE), line=Math.floor(ia/LINE);
+  const tr=tlb.access(vpn), cr=cache.access(line);   // L1 miss -> line comes from RAM (no L2 in the toy)
+  st.acc++;
+  if(tr.hit) st.th++; else { st.tm++; st.mb[a.m]++; st.t+=COST.walk; }
+  if(cr.hit){ st.ch++; st.t+=COST.hit; }
+  else { st.c1m++; st.cm++; st.t+=COST.ram; }
+  return {a,ia,vpn,line,tr,cr};
+}
+
+/* ---------- rendering ---------- */
+const fmt=n=>Math.round(n).toLocaleString('lt-LT');
+// compact time: keeps the counters table one line per row at any N
+const fmtT=x=>{ const d=(v,k)=>v.toFixed(k).replace('.',','); return x<1e4? fmt(x)+' ns' : x<1e5? d(x/1e3,1)+' µs' : x<1e6? fmt(x/1e3)+' µs' : x<1e7? d(x/1e6,2)+' ms' : x<1e8? d(x/1e6,1)+' ms' : fmt(x/1e6)+' ms'; };
+const pct=(a,b)=>b? (100*a/b).toFixed(1).replace('.',',')+' %':'–';
+function renderState(){
+  const rk=tlb.ranks();
+  tlbEl.forEach((d,s)=>{ const k=tlb.keys[s];
+    d.querySelector('.v').textContent = k===null?'—':hex(k,2);
+    const l=d.querySelector('.l'); if(k===null){l.textContent='';} else {const p=pageInfo(k); l.innerHTML=`<span class="k${p.m}">${p.m}${p.rel}</span>`;}
+    d.querySelector('.age div').style.width = rk[s]<0?'0':(100*(1-rk[s]/TLBN))+'%';
+  });
+  cacheEl.forEach((d,s)=>{ const k=cache.keys[s];
+    if(k===null){ d.textContent='·'; d.style.borderLeftColor='transparent'; }
+    else { const m=pageInfo(Math.floor(k/(PAGE/LINE))).m; d.textContent=lLabel(k); d.style.borderLeftColor=`hsl(${HUE[m]} 70% 60%)`; }
+  });
+  pageEl.forEach((el,vpn)=>el.classList.toggle('intlb', tlb.idx.has(vpn)));
+  lineEl.forEach((el,line)=>el.classList.toggle('cached', cache.idx.has(line)));
+  if(dense) kickPaint();
+  else for(const m of 'ABC'){ const cp=cellPage[m]; cellEl[m].forEach((el,i)=>el.classList.toggle('notlb', !tlb.idx.has(cp[i]))); }
+  for(const m of 'ABC'){ let k=0; for(let q=0;q<pp;q++) if(tlb.idx.has(bases[m]+q)) k++; mtEl[m].textContent=`${N}×${N} · TLB ${k}/${pp} psl.`; }
+  $('#tR').textContent=pct(st.tm,st.acc); $('#cR').textContent=pct(st.c1m,st.acc);
+  $('#mA').textContent='A '+st.mb.A; $('#mB').textContent='B '+st.mb.B; $('#mC').textContent='C '+st.mb.C;
+  const tc=st.ch*COST.hit, tr=st.cm*COST.ram, tw=st.tm*COST.walk, tt=tc+tr+tw;
+  const sh=v=>tt? Math.round(100*v/tt)+' %':'–', w=v=>tt? (100*v/tt)+'%':'0';
+  $('#bCn').textContent=fmt(st.ch); $('#bCt').textContent=fmtT(tc); $('#bCp').textContent=sh(tc);
+  $('#bRn').textContent=fmt(st.cm); $('#bRt').textContent=fmtT(tr); $('#bRp').textContent=sh(tr);
+  $('#bWn').textContent=fmt(st.tm); $('#bWt').textContent=fmtT(tw); $('#bWp').textContent=sh(tw);
+  $('#bAn').textContent=fmt(st.acc); $('#bAn').title='iš '+fmt(total)+' kreipinių';
+  $('#sbC').style.width=w(tc); $('#sbR').style.width=w(tr); $('#sbW').style.width=w(tw);
+  $('#tTime').textContent=fmtT(st.t);
+  $('#tPer').textContent= st.acc? '⌀ '+(st.t/st.acc).toFixed(2).replace('.',',')+' ns':'–';
+  $('#progBar').style.width=(100*pos/total)+'%';
+}
+
+let curCell=null, bannerT=0;
+const FLASH=900;
+function paintMat(m){
+  const o=matCv[m]; if(!o) return; const {ctx,base,D,e,k}=o, now=performance.now();
+  ctx.drawImage(base,0,0);
+  ctx.fillStyle='rgba(8,11,17,.62)';                  // pages without a TLB translation are dimmed
+  for(let q=0;q<pp;q++){ if(tlb.idx.has(bases[m]+q)) continue;
+    for(let idx=q*PAGE; idx<Math.min(N*N,(q+1)*PAGE); idx++){ const r=Math.floor(idx/N), c=idx%N; ctx.fillRect(e(c),e(r),e(c+1)-e(c),e(r+1)-e(r)); } }
+  for(const f of flashes){ if(f.m!==m) continue; const a=1-(now-f.t)/FLASH; if(a<=0) continue;
+    const r=Math.floor(f.idx/N), c=f.idx%N; ctx.fillStyle=`rgba(${f.col||'255,255,255'},${0.75*a})`; ctx.fillRect(e(c),e(r),e(c+1)-e(c),e(r+1)-e(r)); }
+  if(curM===m){ const r=Math.floor(curIdx/N), c=curIdx%N, lw=Math.max(2,Math.round(2*k)), pad=lw;
+    ctx.strokeStyle='#fff'; ctx.lineWidth=lw; ctx.strokeRect(e(c)-pad/2,e(r)-pad/2,e(c+1)-e(c)+pad,e(r+1)-e(r)+pad); }
+}
+function paintAll(){
+  const now=performance.now(); flashes=flashes.filter(f=>now-f.t<FLASH);
+  for(const m in matCv) paintMat(m);
+  if(flashes.length) requestAnimationFrame(paintAll); else painting=false;
+}
+function kickPaint(){ if(!painting){ painting=true; requestAnimationFrame(paintAll); } }
+function setCur(m,idx){
+  if(dense){ curM=m; curIdx=idx; kickPaint(); return; }
+  if(curCell) curCell.classList.remove('cur'); curCell=cellEl[m][idx]; curCell.classList.add('cur');
+}
+function clearCur(){ if(curCell){ curCell.classList.remove('cur'); curCell=null; } if(dense){ curM=null; kickPaint(); } }
+function flashEl(el,color,dur=650){ el.animate([{boxShadow:`0 0 0 2px ${color}, 0 0 14px ${color}`},{boxShadow:'0 0 0 0 transparent'}],{duration:dur,easing:'ease-out'}); }
+function flashPage(vpn){                          // page just evicted from TLB
+  const p=pageInfo(vpn); if(p.m==='?') return; const t=performance.now();
+  for(let idx=p.rel*PAGE; idx<Math.min(N*N,(p.rel+1)*PAGE); idx++){
+    if(dense) flashes.push({m:p.m,idx,t,col:'255,107,107'});
+    else cellEl[p.m][idx].animate([{boxShadow:'inset 0 0 0 40px rgba(255,107,107,.8)'},{boxShadow:'inset 0 0 0 40px rgba(255,107,107,0)'}],{duration:900,easing:'ease-out'});
+  }
+  if(dense) kickPaint();
+}
+function flashCell(r){ if(dense){ flashes.push({m:r.a.m,idx:r.a.r*N+r.a.c,t:performance.now()}); if(flashes.length>400) flashes.splice(0,200); kickPaint(); return; }
+  const c=cellEl[r.a.m][r.a.r*N+r.a.c]; c.animate([{filter:'brightness(2.4)'},{filter:'brightness(1)'}],{duration:900,easing:'ease-out'}); }
+
+function center(el){ const s=+stage.dataset.s, R=el.getBoundingClientRect(), S=stage.getBoundingClientRect(); return [(R.left+R.width/2-S.left)/s,(R.top+R.height/2-S.top)/s]; }
+function fly(from,to,color,dur){
+  if(!from || !to || !from.offsetParent || !to.offsetParent) return;   // row is folded away
+  const d=document.createElement('div'); d.className='dot'; d.style.background=color; d.style.boxShadow=`0 0 12px ${color}`; stage.appendChild(d);
+  const [x1,y1]=center(from),[x2,y2]=center(to);
+  d.animate([{left:x1+'px',top:y1+'px',opacity:1},{left:x2+'px',top:y2+'px',opacity:1}],{duration:dur,easing:'cubic-bezier(.5,0,.3,1)',fill:'forwards'}).onfinish=()=>d.remove();
+}
+
+function renderAccess(r,slow){
+  const lines=document.querySelectorAll('#code .ln');
+  lines.forEach(l=>l.classList.remove('on'));
+  clearCur(); lastRes=r;
+  if(!r){ $('#vars').innerHTML=''; $('#elem').textContent='–'; $('#bits').innerHTML=''; $('#addrhex').textContent=''; return; }
+  const {a,ia,vpn,line,tr,cr}=r;
+  lines[a.ln].classList.add('on');
+  const v=x=>x===null?'–':x;
+  $('#vars').innerHTML=`<span>i = <b>${v(a.i)}</b></span><span>j = <b>${v(a.j)}</b></span><span>z = <b>${v(a.z)}</b></span>`;
+  setCur(a.m, a.r*N+a.c);
+  // address anatomy (byte address, 64 B page: 6 offset bits)
+  const ba=ia*4, off=ba%64, bin=(x,w)=>x.toString(2).padStart(w,'0');
+  $('#elem').innerHTML=`<span class="k${a.m}">${a.m}</span>[${a.r}][${a.c}]<small>= ${a.m} + (${a.r}·${N} + ${a.c})·4 B</small>`;
+  $('#bits').innerHTML=`<span class="f"><span class="vpn">${bin(vpn,7)}</span><i>VPN (puslapis)</i></span><span class="f"><span class="lin">${bin(off>>4,2)}</span><i>eilutė</i></span><span class="f"><span class="wrd">${bin((off>>2)&3,2)}</span><i>int</i></span><span class="f"><span class="byt">${bin(off&3,2)}</span><i>baitas</i></span>`;
+  $('#addrhex').textContent=`${hex(ba,4)} → puslapis ${pLabel(vpn)} (VPN ${hex(vpn,2)}), eilutė ${lLabel(line)}`;
+  // banner: two fixed 2-line slots; while playing fast, refresh at most ~7×/s so it stays readable
+  const now=performance.now();
+  if(!(playing && speed>20 && now-bannerT<150)){ bannerT=now;
+  const E=(tags,txt)=>`<div class="ev"><span class="tags">${tags}</span><span>${txt}</span></div>`, T=(ok,l)=>`<span class="tag ${ok?'hit':'miss'}">${l} ${ok?'✓':'✗'}</span>`;
+  const ev=[];
+  ev.push(tr.hit? E(T(1,'TLB'),`${pLabel(vpn)} jau išverstas – adresas gaunamas iškart`)
+               : E(T(0,'TLB'),`${pLabel(vpn)} nėra TLB → puslapių lentelės peržiūra (+8,6 ns)${tr.evicted!==null?`, išstumtas <b>${pLabel(tr.evicted)}</b>`:''}`));
+  ev.push(cr.hit? E(T(1,'L1'),`eilutė ${lLabel(line)} jau L1 (≈1 ns)`)
+                : E(T(0,'L1'),`eilutė ${lLabel(line)} atnešama iš RAM (≈117 ns)`));
+  const bb=$('#bannerBody'); bb.innerHTML=ev.join(''); bb.style.color=''; }
+  // slot flashes & flights
+  const tEl=tlbEl[tr.slot], cEl=cacheEl[cr.slot];
+  flashEl(tEl, tr.hit?'var(--hit)':'var(--miss)'); flashEl(cEl, cr.hit?'var(--hit)':'var(--miss)');
+  flashEl(pageEl.get(vpn), tr.hit?'var(--hit)':'var(--miss)', 500);
+  if(!tr.hit && tr.evicted!==null) flashPage(tr.evicted);
+  if(slow){
+    const dur=Math.min(700, 700/Math.max(1,speed/1.5));
+    if(!tr.hit){ flashEl($('#ptBox'),'var(--walk)',800); fly($('#ptBox'),tEl,'var(--walk)',dur); }
+    if(!cr.hit){
+      const tgt=intEl.get(ia)||lineEl.get(line);
+      flashEl($('#ramBox'),'var(--ram)',800); fly($('#ramBox'),cEl,'var(--ram)',dur);
+      setTimeout(()=>fly(cEl,tgt,'var(--ram)',dur*0.8),dur*0.6);
+    }
+  }
+}
+
+/* ---------- playback ---------- */
+let lastT=0, accum=0;
+function frame(t){
+  if(!playing){ lastT=0; return; }
+  if(!lastT) lastT=t;
+  accum+=(t-lastT)/1000*speed; lastT=t;
+  let n=Math.floor(accum);
+  if(n>0){
+    accum-=n; let last=null; const fl=[], t0=performance.now();
+    for(let k=0;k<n;k++){
+      const r=stepOnce(); if(!r){ playing=false; updPlay(); break; } last=r; if(n<=200) fl.push(r);
+      if((k&1023)===1023 && performance.now()-t0>12){ accum=0; break; }   // keep 60 fps; drop the backlog
+    }
+    renderState(); if(last){ renderAccess(last, speed<=8); fl.forEach(flashCell); }
+  }
+  requestAnimationFrame(frame);
+}
+function updPlay(){ $('#playBtn').textContent = playing?'⏸ Pauzė':'▶ Paleisti'; }
+function play(){ if(pos>=total) reset(); playing=!playing; updPlay(); if(playing){ accum=1; lastT=0; requestAnimationFrame(frame); } }
+function runUntil(pred){
+  playing=false; updPlay(); let last=null; const fl=[];
+  while(pos<total){ const r=stepOnce(); last=r; fl.push(r); if(fl.length>600) fl.splice(0,300); if(pred(r)) break; }
+  if(fl.length>300) fl.splice(0,fl.length-300);
+  renderState(); if(last){ renderAccess(last,false); fl.forEach(flashCell); }
+}
+function stepSlow(){ playing=false; updPlay(); const r=stepOnce(); if(r){ renderState(); renderAccess(r,true); flashCell(r); } }
+function nextLoop(){ if(pos>=total) return; const g=Math.floor(pos/blk); runUntil(()=>pos>=total || Math.floor(pos/blk)!==g); }
+function toEnd(){ runUntil(()=>false); }
+
+/* ---------- controls ---------- */
+const speedOf=v=>{ const x=Math.pow(10, v/100*5); return x<20? Math.max(1,Math.round(x)) : Number(x.toPrecision(2)); };   // 1 … 100 000 /s
+const spTxt=v=>(v>=1000? (v/1000).toLocaleString('lt-LT')+'k' : v)+'/s';
+function setN(v){ N=Math.max(4,Math.min(64,Math.round(+v)||8)); $('#nIn').value=N; $('#nVal').value=N; reset(); }
+$('#nIn').addEventListener('input',e=>setN(e.target.value));
+$('#nVal').addEventListener('change',e=>setN(e.target.value));
+$('#spIn').addEventListener('input',e=>{ speed=speedOf(+e.target.value); $('#spVal').textContent=spTxt(speed); });
+speed=speedOf(+$('#spIn').value); $('#spVal').textContent=spTxt(speed);
+function seg(id,cb){ $(id).addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; $(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b)); cb(b.dataset.v); }); }
+seg('#orderSeg',v=>{order=v;reset();});
+document.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) setTimeout(()=>b.blur(),0); });  // keep Space for play/pause
+function rebuildView(){ build(); renderState(); if(lastRes) renderAccess(lastRes,false); }
+function setFold(name,v,skipBuild){
+  folds[name]=v; $('.sim').classList.toggle('fold-'+name,v);
+  if(name==='bottom') $('#foldBtn').textContent = v? '▴' : '▾';
+  if(name==='strip')  $('#sfoldBtn').textContent = v? '▴' : '▾';
+  try{ localStorage.setItem('talk.fold.'+name, v?'1':'0'); }catch(e){}
+  if(!skipBuild) rebuildView();
+}
+const toggleFold=name=>setFold(name,!folds[name]);
+$('#foldBtn').onclick=()=>toggleFold('bottom');
+$('#foldBar').onclick=()=>setFold('bottom',false);
+$('#sfoldBtn').onclick=e=>{ e.stopPropagation(); toggleFold('strip'); };
+$('#stripPanel').addEventListener('click',()=>{ if(folds.strip) setFold('strip',false); });
+$('#lfoldBtn').onclick=()=>setFold('left',true);
+$('#lfoldBar').onclick=()=>setFold('left',false);
+$('#playBtn').onclick=play; $('#stepBtn').onclick=stepSlow; $('#colBtn').onclick=nextLoop; $('#endBtn').onclick=toEnd; $('#resetBtn').onclick=reset;
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT' && e.target.type!=='range') return;
+  const k=e.key;
+  if(k==='ArrowRight'||k==='PageDown'){
+    const f=slides[cur].querySelector('.frag.hid');
+    if(f){ f.classList.remove('hid'); if(onFrag[slides[cur].id]) onFrag[slides[cur].id](); } else go(cur+1);
+    e.preventDefault(); }
+  else if(k==='ArrowLeft'||k==='PageUp'){
+    const fs=slides[cur].querySelectorAll('.frag:not(.hid)');
+    if(fs.length){ fs[fs.length-1].classList.add('hid'); if(onFrag[slides[cur].id]) onFrag[slides[cur].id](); } else go(cur-1);
+    e.preventDefault(); }
+  else if(k==='f'||k==='F'){ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(); }
+  else if(slides[cur].id==='s1'){
+    if(k===' '){ play(); e.preventDefault(); }
+    else if(k==='s'||k==='S') stepSlow();
+    else if(k==='c'||k==='C') nextLoop();
+    else if(k==='t'||k==='T') toEnd();
+    else if(k==='r'||k==='R') reset();
+    else if(k==='h'||k==='H') toggleFold('bottom');
+    else if(k==='v'||k==='V') toggleFold('strip');
+    else if(k==='k'||k==='K') toggleFold('left');
+  }
+  else if(slides[cur].id==='sTlb'){
+    if(k===' '){ tbPlay(); e.preventDefault(); }
+    else if(k==='s'||k==='S') tbStepBtn();
+    else if(k==='r'||k==='R') tbReset();
+  }
+});
+try{ for(const n in folds) if(localStorage.getItem('talk.fold.'+n)==='1') setFold(n,true,true); }catch(e){}
+reset();
+
+/* ---------- slide 2: real-scale sweep ---------- */
+const MEAS=[[3400,1.03],[3500,1.20],[3550,1.36],[3580,1.72],[3600,1.88],[3650,2.67],[3700,3.19],[4000,3.28]];
+const RP=4096, RCAP=3072, X0=3300, X1=4000, XS=10;
+const sweep={lru:[],rnd:[]}; let sweepDone=false, sweepStarted=false;
+
+function realMissRate(s,pol,rng){
+  // TLB as fully-associative cache of 3072 entries; LRU via Map order, random via array
+  const map=new Map(), arr=[];
+  const touch=k=>{
+    if(pol==='lru'){ if(map.has(k)){ map.delete(k); map.set(k,1); return true; } if(map.size>=RCAP) map.delete(map.keys().next().value); map.set(k,1); return false; }
+    if(map.has(k)) return true;
+    if(arr.length<RCAP){ map.set(k,arr.length); arr.push(k); return false; }
+    const v=Math.floor(rng()*RCAP); map.delete(arr[v]); arr[v]=k; map.set(k,v); return false;
+  };
+  const aBase=0, bBase=Math.ceil(200*s/RP)*RP, cBase=bBase+Math.ceil(s*s/RP)*RP;
+  const warm=3, cols=5; let miss=0, cnt=0;
+  for(let j=0;j<warm+cols;j++){
+    for(let z=0;z<s;z++){
+      touch(Math.floor((aBase+z)/RP));
+      const h=touch(Math.floor((bBase+z*s+j)/RP));
+      if(j>=warm){ cnt++; if(!h) miss++; }
+    }
+    touch(Math.floor((cBase+j)/RP));
+  }
+  return miss/cnt;
+}
+
+function startSweep(){
+  drawChart();
+  if(sweepStarted) return; sweepStarted=true;
+  const rng=mulberry32(11); let s=X0;
+  const tick=()=>{
+    const t0=performance.now();
+    while(s<=X1 && performance.now()-t0<30){ sweep.lru.push([s,realMissRate(s,'lru')]); sweep.rnd.push([s,realMissRate(s,'rnd',rng)]); s+=XS; }
+    $('#calcState').textContent = s<=X1 ? `skaičiuojama… k = p = ${s}` : `${sweep.lru.length} dydžių × 8 stulpeliai`;
+    drawChart();
+    if(s<=X1) setTimeout(tick,0); else sweepDone=true;
+  };
+  tick();
+}
+
+function drawChart(){
+  const W=1000,H=690, L=70,R=70,T=24,B=60, pw=W-L-R, ph=H-T-B;
+  const x=v=>L+(v-X0)/(X1-X0)*pw, yL=v=>T+ph-v*ph, yR=v=>T+ph-v/3.5*ph;
+  let g=`<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>`;
+  for(let v=X0; v<=X1; v+=100) g+=`<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+ph}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${x(v)}" y="${T+ph+22}" fill="var(--mute)" font-size="13" text-anchor="middle">${v}</text>`;
+  for(let p=0;p<=1.0001;p+=0.25) g+=`<text x="${L-10}" y="${yL(p)+4}" fill="var(--hit)" font-size="13" text-anchor="end">${Math.round(p*100)}%</text>`;
+  for(let n=0;n<=3.5;n+=0.5) g+=`<text x="${L+pw+10}" y="${yR(n)+4}" fill="hsl(32 90% 65%)" font-size="13">${n.toFixed(1).replace('.',',')}</text>`;
+  g+=`<text x="${L+pw/2}" y="${H-14}" fill="var(--mute)" font-size="14" text-anchor="middle">matrix2 dydis k = p</text>`;
+  g+=`<text transform="translate(18 ${T+ph/2}) rotate(-90)" fill="var(--hit)" font-size="13" text-anchor="middle">modelis: TLB praleidimai, matrix2 kreipiniai</text>`;
+  g+=`<text transform="translate(${W-12} ${T+ph/2}) rotate(90)" fill="hsl(32 90% 65%)" font-size="13" text-anchor="middle">matavimas: ns vienai daugybos+sudėties op.</text>`;
+  // threshold
+  const xt=x(3547);
+  g+=`<line x1="${xt}" x2="${xt}" y1="${T}" y2="${T+ph}" stroke="#fff" stroke-opacity=".7" stroke-dasharray="6 5"/><text x="${xt+8}" y="${T+20}" fill="#fff" font-size="13">3547 = √(3072·16384/4)</text>`;
+  const line=(pts,col,dash,w)=>pts.length>1?`<polyline points="${pts.map(p=>x(p[0])+','+yL(p[1])).join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" ${dash?`stroke-dasharray="${dash}"`:''} stroke-linejoin="round"/>`:'';
+  if($('#cbRnd').checked) g+=line(sweep.rnd,'var(--walk)','7 5',2.5);
+  if($('#cbLru').checked) g+=line(sweep.lru,'var(--hit)','',3);
+  if($('#cbMeas').checked){
+    g+=`<polyline points="${MEAS.map(p=>x(p[0])+','+yR(p[1])).join(' ')}" fill="none" stroke="hsl(32 90% 65%)" stroke-opacity=".5" stroke-width="1.5"/>`;
+    MEAS.forEach(p=>{ g+=`<circle cx="${x(p[0])}" cy="${yR(p[1])}" r="6.5" fill="hsl(32 90% 65%)" stroke="var(--panel)" stroke-width="2"/>`; });
+  }
+  // legend
+  g+=`<g transform="translate(${L+22} ${T+30})" font-size="13">
+      <rect x="-10" y="-18" width="300" height="88" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+      <line x1="0" x2="28" y1="0" y2="0" stroke="var(--hit)" stroke-width="3"/><text x="38" y="4" fill="var(--ink)">modelis, LRU</text>
+      <line x1="0" x2="28" y1="24" y2="24" stroke="var(--walk)" stroke-width="2.5" stroke-dasharray="7 5"/><text x="38" y="28" fill="var(--ink)">modelis, atsitiktinis pakeitimas</text>
+      <circle cx="14" cy="48" r="6" fill="hsl(32 90% 65%)"/><text x="38" y="52" fill="var(--ink)">matavimas M2 Pro (dešinė ašis)</text></g>`;
+  $('#chart').innerHTML=g;
+}
+['#cbLru','#cbRnd','#cbMeas'].forEach(id=>$(id).addEventListener('change',drawChart));
+setTimeout(startSweep, 400);   // precompute in background so slide 2 is ready
+
+/* =====================================================================
+   DECK: content slides
+   ===================================================================== */
+const lt=(v,d)=>v.toFixed(d).replace('.',',');
+
+/* ---------- title: a column walk running down a matrix ---------- */
+const heroCv=$('#heroCv'); let heroRaf=0, heroT0=0;
+function heroDraw(t){
+  const k=(+stage.dataset.s||1)*(devicePixelRatio||1), W=720, H=900;
+  if(heroCv.width!==Math.round(W*k)){ heroCv.width=Math.round(W*k); heroCv.height=Math.round(H*k); }
+  const c=heroCv.getContext('2d'); c.setTransform(k,0,0,k,0,0); c.clearRect(0,0,W,H);
+  const cs=22, g=4, cols=26, rows=34, x0=40, y0=-6, col=14;
+  const head=((t-heroT0)/110)%(rows+16);
+  for(let r=0;r<rows;r++) for(let q=0;q<cols;q++){
+    let fill=`hsl(32 ${r%2?50:40}% ${r%2?20:15}%)`;
+    if(q===col){ const d=head-r; if(d>=0 && d<14){ const a=1-d/14; fill=d<1?'#fff':`hsla(0 90% 66% / ${0.25+0.7*a})`; } }
+    c.fillStyle=fill; c.fillRect(x0+q*(cs+g), y0+r*(cs+g), cs, cs);
+  }
+  heroRaf=requestAnimationFrame(heroDraw);
+}
+onEnter.sT=()=>{ heroT0=performance.now(); cancelAnimationFrame(heroRaf); heroRaf=requestAnimationFrame(heroDraw); };
+onLeave.sT=()=>cancelAnimationFrame(heroRaf);
+
+/* ---------- hook chart ---------- */
+const HOOK_BASE=[[2000,4.65],[2500,12.9],[3000,24.1],[3500,47.1],[3550,56.2],[3600,84.5],[3700,161.3],[3750,163.0],[4000,207.6]];   // seq-base total, s (CSV medians)
+const HOOK_OPT=[[2000,.224],[2500,.407],[3000,.709],[3500,1.11],[3600,1.24],[3700,1.31],[3750,1.36],[4000,1.66]];                         // seq-opt total, s
+let hookRevealed=false, hookScale='log';
+function drawHook(){
+  /* step = how many → presses on this slide: 0–2 next points, 3 = 3500, 4 = ×2→×4→×8, 5 = expectation, 6 = reality, 7 = jump text */
+  const k=$('#sHook').querySelectorAll('.frag:not(.hid)').length;
+  const W=956,H=750,L=86,R=30,T=34,B=74,pw=W-L-R,ph=H-T-B, YM=225, LO=Math.log10(.1), HI=Math.log10(400), lg=hookScale==='log';
+  const x=v=>L+(v-2000)/2000*pw, y=v=> lg ? T+ph-(Math.log10(v)-LO)/(HI-LO)*ph : T+ph-v/YM*ph;
+  const real=k>=6, base=real? HOOK_BASE : HOOK_BASE.slice(0,Math.min(k,3)+1);
+  let g='';
+  if(real) g+=`<rect x="${x(3550)}" y="${T}" width="${x(3700)-x(3550)}" height="${ph}" fill="rgba(255,107,107,.12)"/>`;
+  if(lg) [.1,1,10,100].forEach(v=>{ g+=`<line x1="${L}" x2="${L+pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="${v>.1?'2 5':''}"/><text x="${L-12}" y="${y(v)+5}" fill="var(--mute)" font-size="14" text-anchor="end">${String(v).replace('.',',')}</text>`; });
+  else for(let v=0;v<=200;v+=50) g+=`<line x1="${L}" x2="${L+pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="${v?'2 5':''}"/><text x="${L-12}" y="${y(v)+5}" fill="var(--mute)" font-size="14" text-anchor="end">${v}</text>`;
+  for(let v=2000;v<=4000;v+=500) g+=`<text x="${x(v)}" y="${T+ph+26}" fill="var(--mute)" font-size="14" text-anchor="middle">${v}</text>`;
+  g+=`<text x="${L+pw/2}" y="${H-12}" fill="var(--mute)" font-size="15" text-anchor="middle">matricos dydis n = k = p</text>`;
+  g+=`<text transform="translate(22 ${T+ph/2}) rotate(-90)" fill="var(--mute)" font-size="15" text-anchor="middle">vykdymo laikas, s${lg?' (log.)':''}</text>`;
+  if(real) g+=`<text x="${(x(3550)+x(3700))/2}" y="${T+26}" fill="var(--miss)" font-size="${hookRevealed?15:30}" font-weight="600" text-anchor="middle">${hookRevealed?'TLB riba':'?'}</text>`;
+  if(k>=5){ /* expectation: 47 s at n = 3500, growing as n³ */
+    const exp=[]; for(let n=3500;n<=4000;n+=25) exp.push(x(n)+','+y(47.1*Math.pow(n/3500,3)));
+    g+=`<polyline points="${exp.join(' ')}" fill="none" stroke="var(--ink)" stroke-opacity=".75" stroke-width="2.5" stroke-dasharray="8 6"/>`;
+    g+=`<text x="${x(4000)-14}" y="${y(36)}" fill="var(--ink)" fill-opacity=".85" font-size="15" text-anchor="end"><tspan x="${x(4000)-14}">tikėjomės (∝ n³)</tspan><tspan x="${x(4000)-14}" dy="20">≈ 70 s</tspan></text>`;
+  }
+  if(base.length>1) g+=`<polyline points="${base.map(p=>x(p[0])+','+y(p[1])).join(' ')}" fill="none" stroke="hsl(32 90% 65%)" stroke-width="3.5" stroke-linejoin="round"/>`;
+  base.forEach(p=>{ g+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="7" fill="hsl(32 90% 65%)" stroke="var(--panel)" stroke-width="2.5"><title>n = ${p[0]}: ${lt(p[1],1)} s</title></circle>`; });
+  g+=`<text x="${x(2000)+14}" y="${y(4.65)+(lg?30:-16)}" fill="var(--ink)" font-size="16" font-weight="600">4,6 s</text>`;
+  [[2500,12.9,'12,9 s'],[3000,24.1,'24 s'],[3500,47.1,'47 s']].forEach(([n,v,t])=>{ if(base.some(p=>p[0]===n))
+    g+=`<text x="${x(n)-14}" y="${y(v)-14}" fill="var(--ink)" font-size="16" font-weight="600" text-anchor="end">${t}</text>`; });
+  if(real) g+=`<text x="${x(4000)-14}" y="${y(207.6)-16}" fill="var(--ink)" font-size="16" font-weight="600" text-anchor="end">208 s</text>`;
+  g+=`<text x="${x(2000)+14}" y="${y(4.65)+(lg?54:-90)}" fill="hsl(32 90% 65%)" font-size="15">seq-base (i-j-z)</text>`;
+  if(hookRevealed){
+    g+=`<polyline points="${HOOK_OPT.map(p=>x(p[0])+','+y(p[1])).join(' ')}" fill="none" stroke="var(--hit)" stroke-width="3.5"/>`;
+    HOOK_OPT.forEach(p=>{ g+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="6" fill="var(--hit)" stroke="var(--panel)" stroke-width="2"><title>n = ${p[0]}: ${lt(p[1],2)} s</title></circle>`; });
+    g+=`<text x="${x(4000)-14}" y="${y(1.66)-18}" fill="var(--hit)" font-size="16" font-weight="600" text-anchor="end">seq-opt: 1,66 s – 125× greičiau</text>`;
+  }
+  const gx=$('#hookGx'); gx.textContent=real?'×4,4':'×1,5'; gx.className='gx '+(real?'bad':'warm');
+  $('#hookChart').innerHTML=g;
+}
+seg('#hookScale',v=>{ hookScale=v; drawHook(); });
+$('#hookReveal').onclick=()=>{ hookRevealed=!hookRevealed; $('#hookAns').style.display=hookRevealed?'':'none'; $('#hookReveal').textContent=hookRevealed?'Slėpti seq-opt':'Rodyti seq-opt'; drawHook(); };
+/* one C element = row of A × column of B: n multiplications */
+const MINI=6; let miniT=0, miniZ=0;
+(function buildMini(){
+  const g=m=>`<div class="mg" id="mini${m}">${Array.from({length:MINI*MINI},(_,q)=>`<i style="background:${tone(m,0)}"></i>`).join('')}</div>`;
+  $('#hookMini').innerHTML=`${g('A')}<span>×</span>${g('B')}<span>=</span>${g('C')}<span style="font:13px/1.35 var(--f-body);white-space:nowrap">1 elem. =<br>n daugybų</span>`;
+})();
+function miniDraw(){
+  const r=2, c=3, z=miniZ;
+  const paint=(m,f)=>[...$('#mini'+m).children].forEach((el,q)=>{ el.style.background=f(Math.floor(q/MINI),q%MINI); });
+  paint('A',(i,k)=> i!==r? tone('A',0) : k===z? '#fff' : k<z? 'hsl(212 80% 62%)' : tone('A',1));
+  paint('B',(k,j)=> j!==c? tone('B',0) : k===z? '#fff' : k<z? 'hsl(32 90% 60%)' : tone('B',1));
+  paint('C',(i,j)=> i===r&&j===c? `hsl(275 70% ${30+40*(z+1)/MINI}%)` : tone('C',0));
+  miniZ=(miniZ+1)%MINI;
+}
+onEnter.sHook=()=>{ drawHook(); clearInterval(miniT); miniZ=0; miniDraw(); miniT=setInterval(miniDraw,650); };
+onLeave.sHook=()=>clearInterval(miniT);
+onFrag.sHook=drawHook;
+
+/* ---------- memory ladder ---------- */
+const LADDER=[
+  {n:'Registras',ns:0.29,d:'1 taktas',c:'var(--hit)'},
+  {n:'L1 podėlis',ns:0.88,d:'≈ 3 taktai',c:'var(--hit)'},
+  {n:'+ TLB praleidimas',ns:8.6,d:'puslapių lentelės peržiūra',c:'var(--walk)'},
+  {n:'Operatyvioji atmintis',ns:117,d:'≈ 400 taktų',c:'var(--ram)'}];
+let ladScale='log', ladOn=3;
+const durTxt=sec=>sec<90? `${lt(sec,sec<10?1:0)} s` : `${Math.floor(sec/60)} min ${Math.round(sec%60)} s`;
+(function buildLadder(){
+  $('#ladder').innerHTML=LADDER.map((r,i)=>`<div class="lad-row" data-i="${i}"><div class="lad-name"><b>${r.n}</b><span>${r.d}</span></div><div class="lad-bar"><div style="background:${r.c}"></div></div><div class="lad-v">${lt(r.ns,r.ns<10?2:0)} ns</div></div>`).join('');
+  $('#analogy').innerHTML=LADDER.map((r,i)=>`<div class="an" data-i="${i}"><span>${r.n}</span><b>${durTxt(r.ns/0.29)}</b></div>`).join('');
+  document.querySelectorAll('.lad-row').forEach(el=>el.onclick=()=>{ ladOn=+el.dataset.i; ladHi(); });
+})();
+function ladHi(){ document.querySelectorAll('.lad-row,.an').forEach(el=>el.classList.toggle('on',+el.dataset.i===ladOn)); }
+function ladBars(zero){
+  const lo=Math.log10(0.1), hi=Math.log10(150);
+  document.querySelectorAll('.lad-row .lad-bar div').forEach((b,i)=>{ const v=LADDER[i].ns;
+    b.style.width = zero? '0' : (ladScale==='log'? 100*(Math.log10(v)-lo)/(hi-lo) : 100*v/120)+'%'; });
+}
+seg('#memScale',v=>{ ladScale=v; ladBars(false); });
+onEnter.sMem=()=>{ ladHi(); ladBars(true); requestAnimationFrame(()=>requestAnimationFrame(()=>ladBars(false))); };
+
+/* ---------- TLB analogy: a book (pages), its index (page table) and a 4-bookmark notebook (TLB) ---------- */
+const TBC=8, TBS=4, TBHIT=330, TBMISS=1150;
+const TBADDR=['0x7A3','0x1F0','0x4C8','0x0B5','0x9E2','0x36D','0x5A1','0x2CF'];
+const tb={N:4, ord:'col', k:0, t:0, slots:[], hit:0, miss:0, on:false, timer:0, gen:0, cells:[], rows:[], slotEl:[]};
+const tbEmpty=()=>Array.from({length:TBS},()=>({p:null,last:0}));
+const tbAt=(k,N,ord)=> ord==='col'? {z:k%N, j:Math.floor(k/N)} : {z:Math.floor(k/TBC), j:k%TBC};
+function tbLookup(slots,z,t){                       // LRU over 4 fixed slots
+  let s=slots.findIndex(x=>x.p===z);
+  if(s>=0){ slots[s].last=t; return {hit:true,slot:s,ev:null}; }
+  let ev=null; s=slots.findIndex(x=>x.p===null);
+  if(s<0){ s=0; for(let q=1;q<TBS;q++) if(slots[q].last<slots[s].last) s=q; ev=slots[s].p; }
+  slots[s]={p:z,last:t}; return {hit:false,slot:s,ev};
+}
+function tbRate(N,ord){ const sl=tbEmpty(); let m=0; for(let k=0;k<N*TBC;k++) if(!tbLookup(sl,tbAt(k,N,ord).z,k+1).hit) m++; return m/(N*TBC); }
+
+function tbBuild(){
+  const book=$('#tbBook'); book.innerHTML=''; tb.rows=[]; tb.cells=[];
+  for(let z=0;z<tb.N;z++){
+    const row=document.createElement('div'); row.className='tb-row'; row.innerHTML=`<span class="pl">psl. ${z}</span>`;
+    const cs=document.createElement('div'); cs.className='tb-cells';
+    for(let j=0;j<TBC;j++){ const d=document.createElement('div'); d.className='tb-c'; d.style.background=tone('B',z%2); cs.appendChild(d); tb.cells.push(d); }
+    row.appendChild(cs); book.appendChild(row); tb.rows.push(row);
+  }
+  $('#tbSlots').innerHTML=Array.from({length:TBS},(_,s)=>`<div class="tb-slot"><span class="n">${s+1}</span><div><div class="v">—</div><div class="age"><div></div></div></div></div>`).join('');
+  tb.slotEl=[...document.querySelectorAll('#tbSlots .tb-slot')];
+  $('#tbIx').innerHTML=Array.from({length:tb.N},(_,p)=>`<div class="ix" data-p="${p}"><span>psl. ${p}</span><span>→ ${TBADDR[p]}</span></div>`).join('');
+}
+function tbRenderSlots(skip){
+  const order=tb.slots.map((x,s)=>s).filter(s=>tb.slots[s].p!==null).sort((a,b)=>tb.slots[b].last-tb.slots[a].last);
+  tb.slotEl.forEach((el,s)=>{ if(s===skip) return; const x=tb.slots[s], r=order.indexOf(s);
+    el.querySelector('.v').innerHTML= x.p===null? '—' : `psl. ${x.p}<small>→ ${TBADDR[x.p]}</small>`;
+    el.querySelector('.age div').style.width= r<0? '0' : (100*(1-r/TBS))+'%'; });
+  tb.rows.forEach((row,z)=>row.classList.toggle('intlb', tb.slots.some((x,s)=>s!==skip && x.p===z)));
+}
+function tbRender(){
+  const total=tb.N*TBC;
+  $('#tbCnt').innerHTML=`kreipinių: <b style="color:var(--ink)">${tb.k}</b> / ${total} · <b class="good">rasta knygelėje: ${tb.hit}</b> · <b class="bad">ieškota turinyje: ${tb.miss}</b>`+(tb.k?` (${Math.round(100*tb.miss/tb.k)} %)`:'');
+  $('#tbPlay').textContent=tb.on?'⏸ Pauzė':'▶ Paleisti';
+}
+function tbChart(){
+  const W=484,H=236,L=44,R=6,T=26,B=40,pw=W-L-R,ph=H-T-B, Ns=[2,3,4,5,6,7,8], gw=pw/Ns.length, bw=20;
+  const y=v=>T+ph-v*ph;
+  let g='';
+  const ci=Ns.indexOf(tb.N); g+=`<rect x="${L+ci*gw+2}" y="${T-4}" width="${gw-4}" height="${ph+4}" rx="6" fill="rgba(255,255,255,.07)"/>`;
+  [0,.5,1].forEach(v=>{ g+=`<line x1="${L}" x2="${L+pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${v?'stroke-dasharray="2 4"':''}/><text x="${L-8}" y="${y(v)+4}" fill="var(--mute)" font-size="12" text-anchor="end">${v*100} %</text>`; });
+  Ns.forEach((n,i)=>{ const cx=L+i*gw+gw/2, rc=tbRate(n,'col'), rr=tbRate(n,'row');
+    g+=`<rect x="${cx-bw-1}" y="${y(rc)}" width="${bw}" height="${ph*rc}" rx="3" fill="${rc>.5?'var(--miss)':'hsl(32 90% 60%)'}"/>`;
+    g+=`<rect x="${cx+1}" y="${y(rr)}" width="${bw}" height="${ph*rr}" rx="3" fill="var(--hit)"/>`;
+    g+=`<text x="${cx}" y="${T+ph+18}" fill="${n===tb.N?'var(--ink)':'var(--mute)'}" font-size="13" font-weight="${n===tb.N?600:400}" text-anchor="middle">${n}</text>`; });
+  const xb=L+3*gw; g+=`<line x1="${xb}" x2="${xb}" y1="${T-6}" y2="${T+ph}" stroke="#fff" stroke-opacity=".7" stroke-dasharray="5 4"/><text x="${xb-6}" y="${T-12}" fill="#fff" font-size="12" text-anchor="end">žymių: 4</text>`;
+  g+=`<text x="${L+pw/2}" y="${H-4}" fill="var(--mute)" font-size="12.5" text-anchor="middle">puslapių knygoje</text>`;
+  g+=`<g font-size="12"><rect x="${W-196}" y="2" width="11" height="11" rx="2" fill="hsl(32 90% 60%)"/><text x="${W-180}" y="12" fill="var(--ink)">stulpeliu</text><rect x="${W-84}" y="2" width="11" height="11" rx="2" fill="var(--hit)"/><text x="${W-68}" y="12" fill="var(--ink)">eilute</text></g>`;
+  $('#tbChart').innerHTML=g;
+}
+function tbStop(){ tb.on=false; clearTimeout(tb.timer); tbRender(); }
+function tbReset(){
+  tbStop(); tb.gen++; tb.k=0; tb.t=0; tb.hit=0; tb.miss=0; tb.slots=tbEmpty();
+  tbBuild(); tbRenderSlots(-1); tbRender(); tbChart(); $('#tbTl').innerHTML='';
+  $('#tbIndex').classList.remove('busy'); $('#tbBar').style.width='0';
+  $('#tbMsg').innerHTML='<span style="color:var(--mute)">Paspauskite <b>Paleisti</b> arba <b>Žingsnis</b>. Procesorius skaitys matricą B '+(tb.ord==='col'?'<b>stulpeliu</b> – kiekvienas skaičius kitame puslapyje.':'<b>eilute</b> – iš eilės, puslapis po puslapio.')+'</span>';
+}
+function tbStep(anim){
+  if(tb.k>=tb.N*TBC) return null;
+  const {z,j}=tbAt(tb.k,tb.N,tb.ord); tb.k++; tb.t++;
+  const r=tbLookup(tb.slots,z,tb.t); if(r.hit) tb.hit++; else tb.miss++;
+  tb.cells.forEach(c=>c.classList.remove('cur'));
+  const cell=tb.cells[z*TBC+j]; cell.classList.add('cur','seen');
+  const sq=document.createElement('i'); sq.style.background=r.hit?'var(--hit)':'var(--miss)'; $('#tbTl').appendChild(sq);
+  $('#tbMsg').innerHTML= r.hit
+    ? `<span class="tag hit">TLB ✓</span>Puslapio ${z} žymė yra knygelėje – vieta žinoma iškart.`
+    : `<span class="tag miss">TLB ✗</span>Puslapio ${z} žymės nėra → <b>ieškome turinyje</b> (lėtai).`+(r.ev!==null?` Knygelė pilna – išmetame seniausią žymę: <b>psl. ${r.ev}</b>.`:' Įrašome žymę į laisvą vietą.');
+  tbRender();
+  const slot=tb.slotEl[r.slot];
+  if(!anim){ tbRenderSlots(-1); return r; }
+  if(r.hit){ tbRenderSlots(-1); flashEl(slot,'var(--hit)',600); return r; }
+  // miss: the notebook slot waits while the index is searched, then the bookmark flies in
+  const gen=tb.gen, ix=document.querySelector(`#tbIx .ix[data-p="${z}"]`), idx=$('#tbIndex'), bar=$('#tbBar'), D=TBMISS*0.6;
+  tbRenderSlots(r.slot); slot.querySelector('.v').innerHTML=r.ev!==null?`<s style="color:var(--miss)">psl. ${r.ev}</s>`:'…';
+  idx.classList.add('busy'); bar.animate([{width:'0%'},{width:'100%'}],{duration:D,easing:'linear'});
+  setTimeout(()=>{ if(gen!==tb.gen) return;
+    idx.classList.remove('busy'); document.querySelectorAll('#tbIx .ix').forEach(x=>x.classList.toggle('on',x===ix));
+    fly(ix,slot,'var(--walk)',300);
+    setTimeout(()=>{ if(gen!==tb.gen) return; tbRenderSlots(-1); flashEl(slot,'var(--miss)',700); },300);
+  },D);
+  return r;
+}
+function tbTick(){ if(!tb.on) return; const r=tbStep(true); if(!r){ tbStop(); return; } tb.timer=setTimeout(tbTick, r.hit?TBHIT:TBMISS); }
+function tbPlay(){ if(tb.on){ tbStop(); return; } if(tb.k>=tb.N*TBC) tbReset(); tb.on=true; tbRender(); tbTick(); }
+function tbStepBtn(){ tbStop(); tbStep(true); }
+$('#tbPlay').onclick=tbPlay; $('#tbStep').onclick=tbStepBtn; $('#tbReset').onclick=tbReset;
+$('#tbEnd').onclick=()=>{ tbStop(); tb.gen++; $('#tbIndex').classList.remove('busy'); while(tbStep(false)); };
+$('#tbN').addEventListener('input',e=>{ tb.N=+e.target.value; $('#tbNv').textContent=tb.N; tbReset(); });
+seg('#tbOrd',v=>{ tb.ord=v; tbReset(); });
+tbReset();
+onEnter.sTlb=()=>{ if(!tb.k) tbReset(); };
+onLeave.sTlb=()=>tbStop();
+
+/* ---------- step 1: i-j-z vs i-k-j walk over B ---------- */
+const WN=12;
+function makeWalk(pane, ord){
+  const root=$(pane), grid=root.querySelector('.bgrid'), stat=root.querySelector('.pstat');
+  grid.innerHTML=''; const cells=[], rowsEl=[];
+  for(let z=0;z<WN;z++){
+    const row=document.createElement('div'); row.className='bg-row'; row.innerHTML=`<span class="pl">psl. ${z}</span>`;
+    const cs=document.createElement('div'); cs.className='bg-cells';
+    for(let j=0;j<WN;j++){ const d=document.createElement('div'); d.className='bc'; d.style.background=tone('B',z%2); cs.appendChild(d); cells.push(d); }
+    row.appendChild(cs); grid.appendChild(row); rowsEl.push(row);
+  }
+  const w={k:0,last:-1,pc:0,miss:0,tlb:[],cur:null};
+  w.reset=()=>{ w.k=0; w.last=-1; w.pc=0; w.miss=0; w.tlb=[]; if(w.cur) w.cur.classList.remove('cur'); rowsEl.forEach(r=>r.classList.remove('on')); w.render(); };
+  w.render=()=>{ stat.innerHTML=`kreipiniai į B: <b>${w.k}</b><br>puslapio pakeitimai: <b class="${w.pc>w.k/2?'bad':'good'}">${w.pc}</b><br>TLB praleidimai: <b class="${w.miss>w.k/2?'bad':'good'}">${w.miss}</b> (${w.k?Math.round(100*w.miss/w.k):0} %)`; };
+  w.step=()=>{
+    if(w.k>=WN*WN) w.reset();
+    const z= ord==='ijz'? w.k%WN : Math.floor(w.k/WN), j= ord==='ijz'? Math.floor(w.k/WN) : w.k%WN; w.k++;
+    if(z!==w.last){ w.pc++; if(w.last>=0) rowsEl[w.last].classList.remove('on'); rowsEl[z].classList.add('on'); } w.last=z;
+    const t=w.tlb.indexOf(z); if(t>=0) w.tlb.splice(t,1); else { w.miss++; if(w.tlb.length>=4) w.tlb.shift(); } w.tlb.push(z);
+    const el=cells[z*WN+j]; if(w.cur) w.cur.classList.remove('cur'); el.classList.add('cur'); w.cur=el;
+    el.animate([{filter:'brightness(2.6)'},{filter:'brightness(1)'}],{duration:1400,easing:'ease-out'});
+    w.render();
+  };
+  w.render(); return w;
+}
+const walks=[makeWalk('#paneIjz','ijz'), makeWalk('#paneIkj','ikj')];
+let ikjTimer=0, ikjOn=true;
+function ikjRun(on){ ikjOn=on; clearInterval(ikjTimer); if(on) ikjTimer=setInterval(()=>walks.forEach(w=>w.step()),160); $('#ikjPlay').textContent=on?'⏸ Pauzė':'▶ Tęsti'; }
+$('#ikjPlay').onclick=()=>ikjRun(!ikjOn);
+$('#ikjReset').onclick=()=>{ walks.forEach(w=>w.reset()); };
+onEnter.sIkj=()=>ikjRun(true); onLeave.sIkj=()=>{ clearInterval(ikjTimer); };
+
+/* ---------- step 2: blocking ---------- */
+const BN=12, BT=4, NT=3;
+const bk={step:0, steps:[], loadsB:0, lastB:null, acc:null, timer:0, on:true, els:{}, ov:{}};
+(function buildBlk(){
+  for(let j0=0;j0<NT;j0++) for(let k0=0;k0<NT;k0++) for(let i0=0;i0<NT;i0++) bk.steps.push({i0,j0,k0});
+  const host=$('#blkMats'); host.innerHTML='';
+  const spec={A:['i','k','A (i × k)'],B:['k','j','B (k × j)'],C:['i','j','C (i × j)']};
+  for(const m of 'ABC'){
+    const w=document.createElement('div'); w.innerHTML=`<div class="mt2"><span class="k${m}">${spec[m][2]}</span><span>12 × 12 · blokai 4 × 4</span></div>`;
+    const g=document.createElement('div'); g.className='tg'; const cells=[];
+    const tracks=Array.from({length:BN},(_,c)=>(c%BT===BT-1&&c<BN-1)?'26px':'22px').join(' ');   // wider last track = gap between tiles
+    g.style.gridTemplateColumns=tracks; g.style.gridTemplateRows=tracks;
+    for(let r=0;r<BN;r++) for(let c=0;c<BN;c++){ const d=document.createElement('div'); d.className='c'; d.style.background=tone(m,((r/BT|0)+(c/BT|0))%2); g.appendChild(d); cells.push(d); }
+    const ov=document.createElement('div'); ov.className='tov'; if(m==='B') ov.innerHTML='<i>podėlyje</i>'; g.appendChild(ov);
+    w.appendChild(g); host.appendChild(w); bk.els[m]=cells; bk.ov[m]=ov;
+  }
+})();
+const tilePx=t=>t*(BT*23+4)-3;          // left/top of tile t inside the grid (22px cell + 1px gap, 4px tile gap)
+function blkPlace(m,row,col){ const o=bk.ov[m]; o.style.left=tilePx(col)+'px'; o.style.top=tilePx(row)+'px'; o.style.width=o.style.height=(BT*23+5)+'px'; }
+function blkRender(){
+  const s=bk.steps[Math.min(bk.step,bk.steps.length)-1];
+  const lines=['for j0 in 0..n step BJ:','  for k0 in 0..k step BK:','    <span class="cool">B[k0][j0] → podėlis</span>','    for i0 in 0..n step BI:','      C[i0][j0] += A[i0][k0] · B[k0][j0]'];
+  $('#blkCode').innerHTML=lines.join('\n')+(s?`\n\n<span class="cm">j0 = ${s.j0}  k0 = ${s.k0}  i0 = ${s.i0}</span>`:'');
+  const uses=bk.step, noBlk=BN*NT*NT;
+  $('#blkCnt').innerHTML=`B blokų atnešta iš RAM: <b class="good">${bk.loadsB}</b><br>B blokų panaudojimų: <b>${uses}</b><br>be blokavimo (i-k-j) B iš RAM: <b class="bad">${noBlk}</b> blokų<br><span style="font-size:13px">(visa B kiekvienai iš 12 A eilučių)</span>`;
+  ['A','B','C'].forEach(m=>bk.ov[m].style.display=s?'':'none');
+  if(!s) return;
+  blkPlace('A',s.i0,s.k0); blkPlace('B',s.k0,s.j0); blkPlace('C',s.i0,s.j0);
+  // C tiles brighten with each accumulated k0 block
+  for(let r=0;r<BN;r++) for(let c=0;c<BN;c++){ const n=bk.acc[(r/BT|0)*NT+(c/BT|0)]; bk.els.C[r*BN+c].style.background=`hsl(275 ${40+n*8}% ${22+n*12}%)`; }
+}
+function blkStep(){
+  if(bk.step>=bk.steps.length) blkReset();
+  const s=bk.steps[bk.step++], key=s.k0+','+s.j0;
+  if(key!==bk.lastB){ bk.loadsB++; bk.lastB=key; bk.ov.B.animate([{boxShadow:'0 0 0 6px var(--ram)'},{boxShadow:'0 0 14px rgba(255,255,255,.35)'}],{duration:700}); }
+  bk.acc[s.i0*NT+s.j0]++; blkRender();
+}
+function blkReset(){ bk.step=0; bk.loadsB=0; bk.lastB=null; bk.acc=new Array(NT*NT).fill(0); blkRender(); }
+function blkRun(on){ bk.on=on; clearInterval(bk.timer); if(on) bk.timer=setInterval(blkStep,900); $('#blkPlay').textContent=on?'⏸ Pauzė':'▶ Tęsti'; }
+$('#blkPlay').onclick=()=>blkRun(!bk.on); $('#blkStep').onclick=()=>{ blkRun(false); blkStep(); }; $('#blkReset').onclick=()=>blkReset();
+blkReset();
+onEnter.sBlock=()=>blkRun(true); onLeave.sBlock=()=>clearInterval(bk.timer);
+
+/* ---------- step 3: packing ---------- */
+const PR=24, PSEG=8, PCOL=3;
+let packed=false;
+(function buildPack(){
+  const x0=30, y0=84, rw=416, rh=17, gap=4, sw=rw/PSEG, bx=520, by=84, pgap=34;
+  let g=`<text x="${x0}" y="40" fill="var(--ink)" font-size="17" font-weight="600">B matrica</text><text x="${x0}" y="62" fill="var(--mute)" font-size="13">kiekviena eilutė – kitas 16 KB puslapis</text>`;
+  g+=`<text x="${bx}" y="40" fill="var(--ink)" font-size="17" font-weight="600">Supakuotas buferis</text><text x="${bx}" y="62" fill="var(--mute)" font-size="13">ištisinis: 8 bloko eilutės viename puslapyje</text>`;
+  for(let r=0;r<PR;r++){ const y=y0+r*(rh+gap);
+    g+=`<rect class="prow" x="${x0}" y="${y}" width="${rw}" height="${rh}" rx="2" fill="${tone('B',r%2)}" opacity=".55"/>`;
+    g+=`<rect class="pout" data-r="${r}" x="${x0-3}" y="${y-2}" width="${rw+6}" height="${rh+4}" rx="3" fill="none" stroke="var(--miss)" stroke-width="2"/>`; }
+  for(let p=0;p<PR/PSEG;p++){ const y=by+p*(rh+pgap);
+    g+=`<rect class="bpg" x="${bx-3}" y="${y-2}" width="${rw+6}" height="${rh+4}" rx="3" fill="#0a0e15" stroke="var(--line)" stroke-width="2"/>`;
+    g+=`<text x="${bx+rw+14}" y="${y+13}" fill="var(--mute)" font-size="12">psl. ${p}</text>`; }
+  for(let r=0;r<PR;r++){ const sx=x0+PCOL*sw, sy=y0+r*(rh+gap), tx=bx+(r%PSEG)*sw, ty=by+Math.floor(r/PSEG)*(rh+pgap);
+    g+=`<rect class="seg" data-dx="${tx-sx}" data-dy="${ty-sy}" x="${sx}" y="${sy}" width="${sw-2}" height="${rh}" rx="2" fill="hsl(32 95% 62%)" style="transition-delay:${r*28}ms"/>`; }
+  g+=`<text x="${x0+PCOL*sw+sw/2}" y="${y0+PR*(rh+gap)+22}" fill="hsl(32 95% 62%)" font-size="13" text-anchor="middle">B blokas (juosta)</text>`;
+  $('#packSvg').innerHTML=g;
+})();
+function packRender(){
+  document.querySelectorAll('#packSvg rect.seg').forEach(s=>s.style.transform=packed?`translate(${s.dataset.dx}px,${s.dataset.dy}px)`:'');
+  document.querySelectorAll('#packSvg rect.pout').forEach(o=>o.style.opacity=packed?0.12:1);
+  document.querySelectorAll('#packSvg rect.bpg').forEach(o=>o.setAttribute('stroke',packed?'var(--hit)':'var(--line)'));
+  $('#packBtn').textContent=packed?'Atgal į matricą':'Supakuoti';
+  $('#packTxt').innerHTML=`bloko liečiama puslapių: <b style="color:${packed?'var(--hit)':'var(--miss)'}">${packed?PR/PSEG:PR}</b>`;
+}
+$('#packBtn').onclick=()=>{ packed=!packed; packRender(); };
+packRender();
+onEnter.sPack=()=>{ packed=false; packRender(); };
+
+/* ---------- step 4: register micro-kernel ---------- */
+const rg={z:0,timer:0,on:true,b:[],a:[],v:[],cnt:new Array(16).fill(0)};
+(function buildRg(){
+  const host=$('#rg'); host.innerHTML='';
+  const brow=document.createElement('div'); brow.className='rg-brow'; brow.innerHTML='<span class="rg-lab">B[z][j … j+15]</span>';
+  for(let q=0;q<4;q++){ const v=document.createElement('div'); v.className='vec'; v.innerHTML=`<i>b${q}</i>`; for(let l=0;l<4;l++){ const d=document.createElement('div'); d.className='lane'; d.style.background=tone('B',1); v.appendChild(d); rg.b.push(d);} brow.appendChild(v); }
+  host.appendChild(brow);
+  const main=document.createElement('div'); main.className='rg-main';
+  const lab=document.createElement('span'); lab.className='rg-lab'; lab.innerHTML='A[i … i+3][z]<br><span style="font-weight:400">transliuojama</span>'; main.appendChild(lab);
+  const acol=document.createElement('div'); acol.className='rg-acol';
+  for(let r=0;r<4;r++){ const d=document.createElement('div'); d.className='lane'; d.style.background=tone('A',1); acol.appendChild(d); rg.a.push(d); }
+  main.appendChild(acol);
+  const acc=document.createElement('div'); acc.className='rg-acc';
+  for(let r=0;r<4;r++) for(let q=0;q<4;q++){ const v=document.createElement('div'); v.className='vec'; v.innerHTML=`<i>v${r*4+q}</i>`; for(let l=0;l<4;l++){ const d=document.createElement('div'); d.className='lane'; v.appendChild(d);} acc.appendChild(v); rg.v.push(v); }
+  main.appendChild(acc); host.appendChild(main);
+})();
+function rgPaint(){
+  rg.v.forEach((v,i)=>{ const n=rg.cnt[i]; v.querySelectorAll('.lane').forEach(l=>{ l.style.background=`hsl(275 ${35+Math.min(n,12)*4}% ${20+Math.min(n,12)*4}%)`; l.textContent=n?n:''; l.style.color=n>6?'#0b0f16':'#c3cbd9'; }); });
+  const ops=rg.z*64, ld=rg.z*20;
+  $('#rgStat').innerHTML=`z = <b>${rg.z}</b> · per žingsnį: įkelta <b>20</b> (16 B + 4 A), <b>16 mla</b> = 64 daugybos+sudėties, įrašyta į C <b class="good">0</b><br>`+
+    `iš viso: <b>${ops}</b> op. / <b>${ld}</b> atminties op. = <b class="good">${ops?lt(ld/ops,2):'–'}</b> atminties op. vienai operacijai<br>`+
+    `<span style="font-size:13px">palyginimui i-k-j: įkelti C, įkelti B, įrašyti C – <b class="bad">3</b> atminties op. kiekvienai daugybai</span>`;
+}
+function rgStep(){
+  if(rg.z>=12){ rg.z=0; rg.cnt.fill(0); }
+  rg.z++;
+  const fl=(el,c)=>el.animate([{boxShadow:`0 0 0 3px ${c}`,filter:'brightness(1.8)'},{boxShadow:'0 0 0 0 transparent',filter:'brightness(1)'}],{duration:700});
+  rg.b.forEach(d=>fl(d,'var(--ram)')); rg.a.forEach(d=>fl(d,'hsl(212 80% 70%)'));
+  rg.v.forEach((v,i)=>setTimeout(()=>{ rg.cnt[i]++; fl(v,'var(--hit)'); rgPaint(); },180+i*28));
+  rgPaint();
+}
+function rgRun(on){ rg.on=on; clearInterval(rg.timer); if(on) rg.timer=setInterval(rgStep,1100); $('#rgPlay').textContent=on?'⏸ Pauzė':'▶ Tęsti'; }
+$('#rgPlay').onclick=()=>rgRun(!rg.on); $('#rgReset').onclick=()=>{ rg.z=0; rg.cnt.fill(0); rgPaint(); };
+rgPaint();
+onEnter.sReg=()=>rgRun(true); onLeave.sReg=()=>clearInterval(rg.timer);
+
+const SPILL={
+  bug:{cpp:`<span class="cm">// likučio įrašymas: w – ne kompiliavimo konstanta</span>
+for (int q = 0; q &lt; w; ++q)
+    c[q] += acc[r][q];      <span class="cm">// → acc laikomas atmintyje</span>`,
+       asm:`loop:
+  ldp   q16, q17, [xB]          <span class="cm">// B: 16 int</span>
+  ldp   q18, q19, [xB, #32]
+  ldr   q20, [xA]               <span class="cm">// A: 4 int</span>
+  mla   v0.4s, v16.4s, v20.s[0] <span class="cm">// … ×16</span>
+<span class="hl">  stp   q0,  q1,  [sp, #0]      // ✗ kiekvieną iteraciją</span>
+<span class="hl">  stp   q2,  q3,  [sp, #32]     // … ×8</span>
+  b.ne  loop`},
+  fix:{cpp:`<span class="cm">// tik konstantiniai indeksai → acc lieka registruose</span>
+int tmp[16];
+for (int q = 0; q &lt; 16; ++q) tmp[q] = acc[r][q];
+for (int q = 0; q &lt; w;  ++q) c[q] += tmp[q];`,
+       asm:`loop:
+  ldp   q16, q17, [xB]          <span class="cm">// B: 16 int</span>
+  ldp   q18, q19, [xB, #32]
+  ldr   q20, [xA]               <span class="cm">// A: 4 int</span>
+  mla   v0.4s, v16.4s, v20.s[0] <span class="cm">// … ×16</span>
+  <span class="good">// jokių stp – 16 akumuliatorių registruose</span>
+
+  b.ne  loop`}};
+function spillShow(v){ $('#spillCpp').innerHTML=SPILL[v].cpp; $('#spillAsm').innerHTML=SPILL[v].asm; }
+seg('#spillSeg',spillShow); spillShow('bug');
+
+/* ---------- staircase ---------- */
+const STAIRS=[
+  {n:'seq-base',d:'i-j-z · 1 branduolys',t:208,c:'var(--miss)'},
+  {n:'i-k-j',d:'openmp-opt · 1 gija',t:4.80,c:'var(--walk)'},
+  {n:'seq-opt',d:'blokavimas + pakavimas + 4×16 registrai · 1 branduolys',t:1.66,c:'var(--ram)'},
+  {n:'openmp-opt2',d:'tas pats skaičiavimo branduolys · 8 gijos',t:0.276,c:'var(--hit)'},
+  {n:'opencl regblock',d:'GPU, 19 branduolių',t:0.220,c:'var(--l2)'}];
+let stScale='log';
+(function buildStairs(){
+  const tt=t=>t>=10? lt(t,0)+' s' : t>=1? lt(t,2)+' s' : lt(t,3)+' s';
+  $('#stairs').innerHTML=STAIRS.map((s,i)=>`<div class="st-row"><div class="st-name"><b>${s.n}</b><span>${s.d}</span></div><div class="st-bar"><div style="background:${s.c}"></div></div><div class="st-t">${tt(s.t)}</div><div class="st-x" style="color:${s.c}">${i?Math.round(208/s.t)+'×':'1×'}</div></div>`).join('');
+})();
+function stBars(zero){
+  const lo=Math.log10(0.1), hi=Math.log10(300);
+  document.querySelectorAll('.st-bar div').forEach((b,i)=>{ const t=STAIRS[i].t; b.style.transitionDelay=zero?'0ms':(i*180)+'ms';
+    b.style.width= zero? '0' : (stScale==='log'? 100*(Math.log10(t)-lo)/(hi-lo) : 100*t/208)+'%'; });
+}
+seg('#stScale',v=>{ stScale=v; stBars(false); });
+onEnter.sStairs=()=>{ stBars(true); requestAnimationFrame(()=>requestAnimationFrame(()=>stBars(false))); };
+
+/* ---------- start ---------- */
+{ const h=parseInt(location.hash.slice(1),10); go(h>0? h-1 : 0); }
+</script>
+</body>
+</html>
